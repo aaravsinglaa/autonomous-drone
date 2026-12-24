@@ -13,7 +13,6 @@ MODEL_URL = (
 )
 MODEL_PATH = os.path.expanduser("~/.cache/gestures/hand_landmarker.task")
 
-_hands = None
 _task_landmarker = None
 _candidate = None
 _candidate_count = 0
@@ -51,7 +50,24 @@ def _thumb_stands_up(landmarks, aspect):
     return height_above_fingers > 0.27 and nearest_finger > 0.38
 
 
-def _classify_hand(landmarks, aspect=16 / 9):
+def _palm_direction(world):
+    """Which way the palm faces, as (up or down, towards or away from the camera).
+
+    Each number runs from 0 to 1. world holds MediaPipe's 3D hand points.
+    """
+    wrist, index, pinky = ((p.x, p.y, p.z) for p in (world[0], world[5], world[17]))
+    a = [index[i] - wrist[i] for i in range(3)]
+    b = [pinky[i] - wrist[i] for i in range(3)]
+    across = (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+    size = math.hypot(*across) or 1
+    return abs(across[1]) / size, abs(across[2]) / size
+
+
+def _classify_hand(landmarks, world, aspect=16 / 9):
     fingers = (
         (8, 6, 5),   # index
         (12, 10, 9), # middle
@@ -61,6 +77,13 @@ def _classify_hand(landmarks, aspect=16 / 9):
     extended = [_finger_is_extended(landmarks, *finger) for finger in fingers]
     fold_count = sum(not value for value in extended)
 
+    # An open hand means stop when the palm faces the camera, and land on hand when
+    # it is held out flat. In test photos a palm facing the camera scored at least 0.89
+    # towards it, and a flat hand at most 0.28.
+    if fold_count <= 1:
+        up_or_down, towards_camera = _palm_direction(world)
+        if towards_camera < 0.6:
+            return "land on hand" if up_or_down > 0.6 else None
     if fold_count == 0:
         return "stop"
 
@@ -106,23 +129,6 @@ def _get_task_landmarker():
     return _task_landmarker
 
 
-def _get_legacy_hands():
-    global _hands
-    if _hands is None:
-        if not hasattr(mp, "solutions"):
-            raise RuntimeError(
-                "MediaPipe Hands is not available. "
-                "Install mediapipe==0.10.30 or later."
-            )
-        _hands = mp.solutions.hands.Hands(
-            static_image_mode=False,
-            max_num_hands=1,
-            min_detection_confidence=0.5,
-            min_tracking_confidence=0.5,
-        )
-    return _hands
-
-
 def read_gesture(frame):
     """Return a stable gesture after 10 consecutive matching frames."""
     global _candidate, _candidate_count
@@ -133,27 +139,15 @@ def read_gesture(frame):
         return None
 
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    landmarks = None
+    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+    result = _get_task_landmarker().detect(image)
 
-    if hasattr(mp, "tasks"):
-        try:
-            detector = _get_task_landmarker()
-            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            result = detector.detect(image)
-            if result.hand_landmarks:
-                landmarks = result.hand_landmarks[0]
-        except (ImportError, AttributeError):
-            landmarks = None
-    elif hasattr(mp, "solutions"):
-        hands = _get_legacy_hands()
-        result = hands.process(rgb)
-        if result.multi_hand_landmarks:
-            landmarks = result.multi_hand_landmarks[0].landmark
-    else:
-        raise RuntimeError("This MediaPipe installation has no supported hand API.")
-
-    aspect = frame.shape[1] / frame.shape[0]
-    detected = _classify_hand(landmarks, aspect) if landmarks is not None else None
+    detected = None
+    if result.hand_landmarks:
+        aspect = frame.shape[1] / frame.shape[0]
+        detected = _classify_hand(
+            result.hand_landmarks[0], result.hand_world_landmarks[0], aspect
+        )
 
     if detected == _candidate:
         _candidate_count += 1
@@ -172,7 +166,7 @@ def main():
         print("Could not open webcam.", file=sys.stderr)
         return 1
 
-    print("Show stop (open palm), photo (thumbs up), or land (fist). Press q to quit.")
+    print("Show stop (palm to camera), photo (thumbs up), land (fist), or land on hand (flat hand). Press q to quit.")
     try:
         while True:
             ok, frame = capture.read()
@@ -201,8 +195,6 @@ def main():
         cv2.destroyAllWindows()
         if _task_landmarker is not None:
             _task_landmarker.close()
-        if _hands is not None:
-            _hands.close()
 
     return 0
 

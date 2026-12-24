@@ -85,3 +85,10 @@
 - Bug found by testing: an upright fist read as "photo" instead of "land".
 - Fix: a thumbs up now needs the thumb clearly above and away from the fingers, compared with palm size. The limits come from measurements on seven real photos.
 - Checked on those photos, turned and mirrored: 202 of 202 correct, up from 146. All from one person in one room, so it needs more hands and lighting.
+
+## 2026-12-24: Land on hand
+
+- New sign: a hand held out flat means "land on hand", like the Tello app's palm landing. A fist still means land where it is.
+- It uses the 3D direction of the palm: facing the camera means stop, facing up means land on hand.
+- Checked on 12 real photos, turned, mirrored and resized: 634 of 640 correct. There is only one photo of a flat hand so far, so this sign needs the most live testing.
+- The drone part isn't built. A camera that looks forward can't see a hand underneath, so the drone will need another way to find it.

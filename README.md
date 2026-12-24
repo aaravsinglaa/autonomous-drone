@@ -54,7 +54,7 @@ python gestures.py
 python voice.py
 ```
 
-- **Hand signals:** open palm to stop, thumbs up for a photo, fist to land.
+- **Hand signals:** palm to the camera to stop, thumbs up for a photo, fist to land, flat hand to land on your hand.
 - **Voice:** "follow me", "come back", "stop", "land". It works offline, but needs the [small Vosk model](https://alphacephei.com/vosk/models) unzipped into `~/models`.
 
 ## Roadmap
