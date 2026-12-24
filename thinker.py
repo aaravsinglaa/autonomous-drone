@@ -761,7 +761,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
                 patch = old_depth[y + height // 4:y + 3 * height // 4 + 1,
                                   x + width // 3:x + 2 * width // 3 + 1]
                 if np.isfinite(patch).any():
-                    place = to_map(box, float(np.nanmedian(patch)), old_pose)
+                    place = to_map(box, float(np.nanmedian(patch)), old_pose, name)
                     found.append((name, place, score))
             things = [dict(id=t.id, name=t.name, x=t.position[0], y=t.position[1],
                            confirmed=t.confirmed, x_speed=t.velocity[0], y_speed=t.velocity[1],

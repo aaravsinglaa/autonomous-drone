@@ -16,13 +16,21 @@ MATCH_SIGMAS = 3.5  # how surprising a position can be and still be the same thi
 MEASUREMENT_SPREAD = 0.15  # metres
 SPEED_CHANGE = 0.1  # how quickly things are expected to change speed
 TRACK_LIFETIME = 1.5
+MOST_DEPTH = 0.3  # metres from a thing's front to its middle, at most
+FLAT = {"door", "doorway", "window", "picture", "poster", "mirror", "tv", "television"}
 UNPROVEN_LOOKS = 4  # drop a new, unproven track after this many looks without seeing it
 
 
-def to_map(box, distance, pose):
-    """Convert a pixel box and straight-ahead distance to a map point."""
+def to_map(box, distance, pose, name=""):
+    """Convert a pixel box and straight-ahead distance to the map point of a thing's middle.
+
+    The distance is to its front. Most things are about as deep as they are wide, so the
+    middle is half a width further on. Flat things, and ones cut off by the edge of the
+    picture, stay at their front.
+    """
     try:
-        cx = float(box[0]) + float(box[2]) / 2.0
+        left, width = float(box[0]), float(box[2])
+        cx = left + width / 2.0
         ahead = float(distance)
         px = float(pose[0])
         py = float(pose[1])
@@ -34,6 +42,9 @@ def to_map(box, distance, pose):
     if not all(np.isfinite(value) for value in values) or ahead <= 0:
         return (float("nan"), float("nan"))
 
+    if (left > 0 and left + width < CAMERA_WIDTH
+            and not FLAT.intersection(str(name).lower().split())):
+        ahead += min(MOST_DEPTH, max(0.0, width * ahead / FOCAL_LENGTH / 2.0))
     right = (cx - CAMERA_WIDTH / 2.0) / FOCAL_LENGTH * ahead
     angle = math.radians(heading)
 
