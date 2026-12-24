@@ -135,12 +135,15 @@ class PlannerTest(unittest.TestCase):
             world.person.x = world.person.y = -50.0
             world._move_person = lambda seconds: None
             # The true map, grown the same way as the drone's own map.
-            room = OccupancyMap(size=8, centre=(4.0, 4.0))
+            # It must be bigger than the room, or the outer walls fall off its edge.
+            room = OccupancyMap(centre=(4.0, 4.0))
+            left, bottom = room.origin
             room.cells[:] = 0
             for name, x0, y0, x1, y1, _ in world._solid_things():
                 if name != "person":
-                    room.cells[max(0, int(y0 * 10)):int(np.ceil(y1 * 10)),
-                               max(0, int(x0 * 10)):int(np.ceil(x1 * 10))] = 100
+                    room.cells[int((y0 - bottom) * 10):int(np.ceil((y1 - bottom) * 10)),
+                               int((x0 - left) * 10):int(np.ceil((x1 - left) * 10))] = 100
+            self.assertEqual(room.cells[room._world_to_cell(4.0, -0.03)], 100)
             target = world.targets[0]
             pilot, status = planner.Planner(), ""
             for tick in range(1600):
