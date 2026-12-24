@@ -4,3 +4,6 @@ pillow
 mediapipe==0.10.31
 vosk
 sounddevice
+torch
+torchvision
+transformers
