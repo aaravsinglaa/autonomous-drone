@@ -10,14 +10,16 @@ import time
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 import gestures
 from brain import HAND_LANDING, LANDED, LANDING, Brain
 from face_tracker import CAMERA, MODEL, draw, find_faces, pick_face
 from follow import describe
 
-WINDOW = "Autonomous drone (pretend)"
+WINDOW = "Autonomous Drone - pretend flight"
 SIZE = (960, 540)
+BAR_HEIGHT = 52
 WHITE, GREEN, RED, AMBER = (255, 255, 255), (0, 220, 0), (60, 60, 255), (0, 190, 255)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -52,9 +54,7 @@ class PretendDrone:
     def draw(self, frame):
         size, metre = 170, 40
         left, top = SIZE[0] - size - 14, 14
-        area = frame[top : top + size, left : left + size]
-        area[:] = area // 4
-        cv2.rectangle(frame, (left, top), (left + size, top + size), WHITE, 1)
+        darken(frame, left, top, left + size, top + size)
 
         def spot(x, y):
             # Wrap around the edge so the drone never leaves the map.
@@ -71,15 +71,55 @@ class PretendDrone:
         tips = [(x + int(math.sin(a) * r), y - int(math.cos(a) * r)) for a, r in corners]
         for start, end in zip(tips, tips[1:] + tips[:1]):
             cv2.line(frame, start, end, GREEN, 2, cv2.LINE_AA)
-        text(frame, f"Height {self.height:.1f} m", (left, top + size + 22), WHITE, 0.55)
+        text(frame, f"{self.height:.1f} m high", (left + 10, top + size - 10), WHITE, 0.5)
 
 
-def text(frame, words, where, color, scale=0.7):
-    x, y = where
-    thickness = 2 if scale > 0.6 else 1
-    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):  # dark outline
-        cv2.putText(frame, words, (x + dx, y + dy), FONT, scale, (0, 0, 0), thickness, cv2.LINE_AA)
-    cv2.putText(frame, words, where, FONT, scale, color, thickness, cv2.LINE_AA)
+def text(frame, words, where, color, scale=0.55, thick=1):
+    cv2.putText(frame, words, where, FONT, scale, color, thick, cv2.LINE_AA)
+
+
+def text_size(words, scale=0.55, thick=1):
+    return cv2.getTextSize(words, FONT, scale, thick)[0]
+
+
+def darken(frame, left, top, right, bottom):
+    area = frame[top:bottom, left:right]
+    area[:] = area // 4
+
+
+def draw_status(frame, mode, moves, heard):
+    """The card in the top left: what the drone is doing, and why."""
+    lines = [(mode, RED if "land" in mode.lower() else GREEN, 0.9, 2), (moves, WHITE, 0.55, 1)]
+    if heard:
+        lines.append((heard, AMBER, 0.55, 1))
+    width = max(text_size(words, scale, thick)[0] for words, _, scale, thick in lines)
+    darken(frame, 14, 14, 14 + width + 28, 14 + 58 + 26 * (len(lines) - 1))
+    y = 48
+    for words, color, scale, thick in lines:
+        text(frame, words, (28, y), color, scale, thick)
+        y += 28
+
+
+def draw_bar(voice_on):
+    """The strip under the video: which keys do what, and whether voice is on."""
+    bar = np.full((BAR_HEIGHT, SIZE[0], 3), 28, np.uint8)
+    middle = BAR_HEIGHT // 2
+    x = 16
+    for key, meaning in (("T", "Take off"), ("SPACE", "Stop"), ("L", "Land"), ("Q", "Quit")):
+        width, height = text_size(key, 0.5)
+        box = max(28, width + 18)
+        cv2.rectangle(bar, (x, middle - 14), (x + box, middle + 14), (90, 90, 90), 1, cv2.LINE_AA)
+        text(bar, key, (x + (box - width) // 2, middle + height // 2), WHITE, 0.5)
+        x += box + 10
+        width, height = text_size(meaning)
+        text(bar, meaning, (x, middle + height // 2), (200, 200, 200))
+        x += width + 30
+    words = "Voice on" if voice_on else "Voice off"
+    width, height = text_size(words)
+    x = SIZE[0] - 16 - width
+    text(bar, words, (x, middle + height // 2), WHITE)
+    cv2.circle(bar, (x - 14, middle), 5, GREEN if voice_on else RED, -1, cv2.LINE_AA)
+    return bar
 
 
 def start_voice():
@@ -149,23 +189,19 @@ def main():
             draw(frame, faces, face)
             gestures.draw_hand(frame)
             drone.draw(frame)
-            color = RED if brain.mode in (LANDING, HAND_LANDING) else GREEN
-            text(frame, brain.mode.upper(), (14, 40), color, 1.1)
             if brain.mode == LANDED:
-                text(frame, "Press T to take off", (14, 72), WHITE)
+                moves = "Press T to take off"
             elif brain.mode in (LANDING, HAND_LANDING):
-                text(frame, "Drone: going down", (14, 72), WHITE)
+                moves = "Going down"
             else:
-                text(frame, "Drone: " + describe(sticks), (14, 72), WHITE)
-            if now - heard_at < 2:
-                text(frame, heard, (14, 104), AMBER)
-            voice_state = "voice on" if voice else "voice off"
-            text(frame, f"T take off   Space stop   L land   Q quit   ({voice_state})",
-                 (14, SIZE[1] - 16), WHITE, 0.55)
+                moves = describe(sticks).capitalize() if any(sticks) else "Holding still"
+            draw_status(
+                frame, brain.mode.capitalize(), moves, heard if now - heard_at < 2 else ""
+            )
             if now < flash_until:
                 frame[:] = 255 - (255 - frame) // 4
 
-            cv2.imshow(WINDOW, frame)
+            cv2.imshow(WINDOW, np.vstack([frame, draw_bar(voice is not None)]))
             cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
