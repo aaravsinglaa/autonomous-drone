@@ -169,6 +169,7 @@ def main():
                         heard, heard_at = f'Heard "{command}"', now
                 except RuntimeError as error:
                     print(f"Voice stopped working: {error}")
+                    voice.close()
                     voice = None
 
             sign = gestures.read_gesture(frame)
