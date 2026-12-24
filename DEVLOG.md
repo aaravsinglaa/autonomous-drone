@@ -256,5 +256,21 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 | Found the backpack and came back | 6 | 10 |
 
 - While moving, it never came closer than 0.59 m to the middle of a person, in 96 flights. The old code's closest was 0.60 m. No crashes.
-- In 80 normal missions, 71 worked against 74 before. 7 rooms only worked with the old code and 4 only with the new, so that's probably chance, but I can't rule out a small cost.
-- **Found on the way:** three of the failed rooms had nothing to do with people. In two, the drone's own position jumped by 1.5 to 2.5 m, so `scanmatch.py` needs a look. In the third it saw no way home for 3 minutes.
+- In 80 normal missions, 71 worked against 74 before. 7 rooms only worked with the old code and 4 only with the new, so that's probably chance. (Over 176 flights each, it was 157 with the change and 158 without.)
+- **Found on the way:** three of the failed rooms had nothing to do with people. In two, the drone's own position jumped by 1.5 to 2.5 m, which is fixed below. In the third it saw no way home for 3 minutes.
+
+## 2026-12-24: The position crept while hovering
+
+- In two failed rooms the drone thought it was 1.5 to 2.5 m from where it really was. It wasn't a sudden jump. While it hovered, `scanmatch.py` moved its position 1 or 2 cm along a wall in every picture, and that added up.
+- It used the whole of every correction, so small mistakes built up and one bad match could turn it by 10 degrees at once. Drift is slow, so it now uses a tenth of each correction.
+
+| 32 recorded flights, position error | No correction | Before | After |
+| --- | --- | --- | --- |
+| Average | 0.22 m | 0.32 m | 0.13 m |
+| Flights that were ever over 1 m off | 4 | 6 | 0 |
+
+- So on these flights the old matching was worse than none. Four of them were rooms I picked because they had failed.
+- With drift three times faster, it averages 0.40 m, against 0.49 m before and 0.66 m with no correction.
+- The matching itself takes about 5 ms a picture instead of 18.
+- Full missions in 48 new rooms, flown with and without the change that goes around people: 87 of 96 worked, against 84 before. No crashes. That gap could be chance.
+- I chose the tenth on the same 32 flights, but anything from 0.05 to 0.3 did about as well.
