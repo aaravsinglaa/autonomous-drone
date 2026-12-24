@@ -560,15 +560,17 @@ class Thinker:
         return f"{first}. I decided against {self.rejected[0]}."
 
 
-def practise(order, seed=1, seconds=300, show=None):
+def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False):
     """Carry out one order in the simulated room. Returns the thinker and the world.
 
     show(scene, world) is called every moment, and can return False to stop.
-    It uses the simulator's true position, so drift isn't tested here.
+    drift: only know the position roughly, with an error that grows, like a real drone.
+    mistakes: a camera that misses things, imagines others and takes 0.4 s to answer.
     """
     from follow import Sticks
     from occupancy import OccupancyMap
     from planner import Planner
+    from scanmatch import WallMatcher
     from tracks import Tracker, to_map
     from world import World
 
@@ -577,25 +579,44 @@ def practise(order, seed=1, seconds=300, show=None):
     thinker = Thinker(home=world.pose[:2])
     thinker.give_order(order, 0.0)
     things, cells = [], room.cells
+    matcher = WallMatcher()
+    waiting = []  # what the camera saw, until the answer is ready
     for tick in range(int(seconds * 20)):
         now = tick / 20
+        pose = world.measured_pose() if drift else world.pose
+        pose = matcher.apply(pose)
         if tick % 2 == 0:
             depth = world.depth_picture()
             seen = world.sightings()
-            room.add_depth(depth, world.pose, now,
+            if drift:
+                measured = tuple(p - f for p, f in zip(pose, (*matcher.fix[:2], 0, matcher.fix[2])))
+                pose = matcher.correct(depth, measured,
+                                       [box for name, box, _ in seen if name == "person"])
+            room.add_depth(depth, pose, now,
                            [box for name, box, _ in seen if name == "person"])
             cells = room.safe_cells()
+            if not mistakes or tick % 8 == 0:
+                if mistakes:
+                    seen = world.sightings(miss_probability=0.25, false_probability=0.04)
+                    # What it imagines is as likely to be the target as anything else.
+                    seen = [("red backpack" if name == "unknown" else name, box, score)
+                            for name, box, score in seen]
+                waiting.append((now + (0.4 if mistakes else 0), now, seen, depth, pose))
+        while waiting and waiting[0][0] <= now:
+            _, taken, seen, old_depth, old_pose = waiting.pop(0)
             found = []
             for name, box, score in seen:
                 x, y, width, height = box
-                patch = depth[y + height // 4:y + 3 * height // 4 + 1,
-                              x + width // 3:x + 2 * width // 3 + 1]
+                patch = old_depth[y + height // 4:y + 3 * height // 4 + 1,
+                                  x + width // 3:x + 2 * width // 3 + 1]
                 if np.isfinite(patch).any():
-                    found.append((name, to_map(box, float(np.nanmedian(patch)), world.pose), score))
-            things = [dict(id=t.id, name=t.name, x=t.position[0], y=t.position[1], confirmed=t.confirmed,
-                           x_speed=t.velocity[0], y_speed=t.velocity[1], last_seen=t.last_seen,
-                           uncertainty=t.uncertainty) for t in tracker.update(found, now)]
-        scene = dict(time=now, pose=world.pose, things=things, cells=room.cells,
+                    place = to_map(box, float(np.nanmedian(patch)), old_pose)
+                    found.append((name, place, score))
+            things = [dict(id=t.id, name=t.name, x=t.position[0], y=t.position[1],
+                           confirmed=t.confirmed, x_speed=t.velocity[0], y_speed=t.velocity[1],
+                           last_seen=t.last_seen, uncertainty=t.uncertainty)
+                      for t in tracker.update(found, taken)]
+        scene = dict(time=now, pose=pose, things=things, cells=room.cells,
                      origin=room.origin, cell_size=room.cell_size)
         decision = thinker.update(scene, now)
         sticks = Sticks()
@@ -604,7 +625,7 @@ def practise(order, seed=1, seconds=300, show=None):
         elif decision.goal:
             people = [(t["x"], t["y"], t["x_speed"], t["y_speed"], t["uncertainty"])
                       for t in things if t["name"] == "person" and t["confirmed"]]
-            sticks, _, _ = planner.update(cells, room.origin, room.cell_size, world.pose,
+            sticks, _, _ = planner.update(cells, room.origin, room.cell_size, pose,
                                           decision.goal, people, now)
         world.step(sticks, 1 / 20)
         if show:
