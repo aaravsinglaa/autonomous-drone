@@ -16,7 +16,7 @@ MATCH_SIGMAS = 3.5  # how surprising a position can be and still be the same thi
 MEASUREMENT_SPREAD = 0.15  # metres
 SPEED_CHANGE = 0.1  # how quickly things are expected to change speed
 TRACK_LIFETIME = 1.5
-UNPROVEN_LIFETIME = 0.6  # false sightings rarely come back in the same place this soon
+UNPROVEN_LIFETIME = 1.0  # shorter, so false sightings rarely add up
 
 
 def to_map(box, distance, pose):
