@@ -17,7 +17,9 @@ def pick_face(faces):
 
     faces is a list of (x, y, width, height). Return one of them, or None.
     """
-    # TODO: return the biggest face, since that person is closest.
+    if faces:
+        return max(faces, key=lambda face: face[2] * face[3])
+
     return None
 
 
@@ -51,7 +53,9 @@ def main():
             break
         faces = find_faces(detector, frame)
         draw(frame, faces, pick_face(faces))
+        frame = cv2.resize(frame, (640, 360))
         cv2.imshow("Face tracker", frame)
+        cv2.setWindowProperty("Face tracker", cv2.WND_PROP_TOPMOST, 1)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
     camera.release()
