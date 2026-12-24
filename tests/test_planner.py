@@ -177,5 +177,23 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(status, "ARRIVED")
 
 
+class StopShortTest(unittest.TestCase):
+    def depth(self, metres=3.0):
+        return np.full((720, 960), metres, np.float32)
+
+    def test_it_stops_for_something_close_but_can_still_back_off_and_turn(self):
+        close = self.depth()
+        close[200:600, 430:530] = 0.5  # a person the camera never named
+        self.assertEqual(planner.stop_short(Sticks(5, 30, 0, 9), close), Sticks(5, 0, 0, 9))
+        self.assertEqual(planner.stop_short(Sticks(0, -20, 0, 0), close), Sticks(0, -20, 0, 0))
+
+    def test_it_carries_on_past_things_beside_it_and_specks(self):
+        beside = self.depth()
+        beside[:, 940:] = 0.5  # 0.34 m to the side
+        beside[300:310, 400:410] = 0.3
+        beside[:100, :100] = np.nan
+        self.assertEqual(planner.stop_short(Sticks(0, 30, 0, 0), beside).forward, 30)
+
+
 if __name__ == "__main__":
     unittest.main()

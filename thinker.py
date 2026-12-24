@@ -490,7 +490,7 @@ class Thinker:
         here = _place(scene.get("pose"))
         close = scene.get("person_too_close") is True or (here is not None and any(
             _words(t["name"]) == "person" and math.dist(here, (t["x"], t["y"])) < PERSON_METRES
-            for t in self._things(scene)))
+            for t in self._things(scene, confirmed=False)))  # better to wait for nobody
         if close and self.plan[0] != "LAND":
             return self._say(HOVER, None, "Someone is close, so I'm waiting.", 1.0, now)
         if _number(battery) and battery <= HOME_BATTERY and self.plan[0] not in ("RETURN", "LAND"):
@@ -716,7 +716,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
     """
     from follow import Sticks
     from occupancy import OccupancyMap
-    from planner import Planner
+    from planner import Planner, stop_short
     from scanmatch import WallMatcher
     from tracks import Tracker, to_map
     from world import World
@@ -778,7 +778,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
                       for t in things if t["name"] == "person" and t["confirmed"]]
             sticks, _, _ = planner.update(cells, room.origin, room.cell_size, pose,
                                           decision.goal, people, now)
-        world.step(sticks, 1 / 20)
+        world.step(stop_short(sticks, depth), 1 / 20)
         if show:
             scene.update(state=decision.action, reason=decision.reason, target=thinker.target,
                          goal=decision.goal, path=planner.path if decision.goal else [])

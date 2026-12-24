@@ -17,6 +17,9 @@ CRUISE = 30  # percent of full stick, about 0.3 m/s
 LOOK_AHEAD = 0.6  # metres along the route to steer at
 ARRIVE = 0.25
 KEEP_AWAY = 0.6  # metres from a person's middle to the drone's
+BODY_METRES, STOP_METRES = 0.25, 0.6  # half its width with some spare; how far ahead to look
+STOP_PIXELS = 500  # about 2 cm square at that distance, so noise doesn't stop it
+FOCAL = 686.0  # camera, in pixels
 WALL_COMFORT = 0.5  # metres; closer to a wall than this costs extra
 
 
@@ -300,6 +303,21 @@ def check_people(path, pose, speed, people):
     if earliest <= 1.5:
         return "stop", f"Waiting: a person will cross in {earliest:.1f} seconds"
     return "slow", f"Slowing: a person may cross in {earliest:.1f} seconds"
+
+
+def stop_short(sticks, depth):
+    """Don't fly forward into something the newest picture shows, whatever the map says.
+
+    The map leaves people out, and one the camera failed to name isn't anywhere else.
+    """
+    across = (np.arange(depth.shape[1]) - depth.shape[1] / 2) / FOCAL * depth
+    up = (depth.shape[0] / 2 - np.arange(depth.shape[0]))[:, None] / FOCAL * depth
+    with np.errstate(invalid="ignore"):
+        ahead = ((np.abs(across) < BODY_METRES) & (np.abs(up) < BODY_METRES)
+                 & (depth > 0) & (depth < STOP_METRES))
+    if sticks.forward > 0 and np.count_nonzero(ahead) > STOP_PIXELS:
+        return sticks._replace(forward=0)
+    return sticks
 
 
 class Planner:
