@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -94,6 +95,28 @@ class VisionCheckTest(unittest.TestCase):
         self.assertEqual([check.verdict(r["answer"], r["box"], 0.2) for r in results],
                          ["found", "clear"])
         self.assertAlmostEqual(results[0]["measured"], 1.5)
+
+    def test_damaged_labels_are_reported_and_never_lose_a_photo(self):
+        picture = np.full((720, 960, 3), 90, np.uint8)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            labels = folder / "labels.json"
+            check.save(picture, "red backpack", BOX, 2.0, folder)
+            good = json.loads(labels.read_text())[0]
+            bad = [{}, 5, None, dict(good, file=None), dict(good, box=[1, 2]), dict(good, metres="2"),
+                   dict(good, box=[0, 0, 0, 5]), dict(good, metres=None),
+                   {key: value for key, value in good.items() if key != "box"}]
+            labels.write_text(json.dumps([good, *bad]))
+            photos, problems = check.load(folder)
+            self.assertEqual((len(photos), len(problems)), (1, len(bad)))
+            for damage in ("{not json", '{"file": 1}', "null"):
+                labels.write_text(damage)
+                self.assertEqual(len(check.load(folder)[1]), 1)
+                name = check.save(picture, "red backpack", BOX, 2.0, folder)
+                self.assertTrue((folder / name).exists())
+                self.assertEqual(len(check.load(folder)[0]), 1)
+            kept = [path.read_text() for path in folder.glob("labels-damaged-*.json")]
+            self.assertEqual(sorted(kept), sorted(("{not json", '{"file": 1}', "null")))
 
 
 if __name__ == "__main__":
