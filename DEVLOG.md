@@ -217,3 +217,10 @@ Checked the next four agents' files (32 to 35).
 - **A crash into a person:** one flight, before these changes, set off again with a still person half a metre ahead, because the camera had missed them for 2 seconds. It now also waits for people it isn't sure about, and never flies forward into something close in the newest picture, whatever the map says.
 - **All of it together** (drift, camera mistakes, 50% look-alike): 38 of 42 rooms, no crashes. Two of the others ended away from home and two didn't find it. Before this, drift with mistakes was 17 of 20.
 - Still all in simulation. The numbers for how often a camera mixes things up are guesses until `visioncheck.py` is run on real photos.
+
+## 2026-12-24: Three newer agent files, not used
+
+- **`rollout.py`** (tries 256 short flights in its head and picks the best) arrived on 1 of 30 trips and crashed on 3. The current planner arrived on all 30.
+- **The longer `tracks.py`** did no better in full missions, 21 of 22 rooms, the same as the current one, with more than twice the code.
+- **`autopilot.py`** joins everything in one loop, but one mission took 6 minutes to simulate and ran out of time. `practise()` already does this job. Its use of `locate.py` is worth coming back to.
+- That trip test also showed a weak spot: when the position it was given wobbled by 15 cm, the current planner crashed on 3 of 30 trips. That test didn't include the new last-moment stop, so it needs running again with it.
