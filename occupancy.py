@@ -91,31 +91,7 @@ class OccupancyMap:
         if not np.isfinite(now) or not all(np.isfinite(v) for v in (x, y, heading)):
             return
 
-        height, width = depth.shape
-        if height < 1 or width < 1:
-            return
-        focal = FOCAL_LENGTH * width / 960.0
-        if len(moving):
-            depth = np.array(depth, dtype=np.float32)
-            for left, top, box_width, box_height in moving:
-                edge = 0.15 * box_width  # boxes are rarely exact
-                depth[max(0, int(top)):max(0, int(top + box_height)),
-                      max(0, int(left - edge)):max(0, int(left + box_width + edge))] = np.nan
-
-        # Keep only points close to the drone's own height. How many rows that is
-        # depends on the distance: near things fill much more of the picture.
-        values = np.array(depth[::ROW_STEP, ::COLUMN_STEP], dtype=np.float32)
-        rows = np.arange(height, dtype=np.float32)[::ROW_STEP, None] - height / 2.0
-        with np.errstate(invalid="ignore"):
-            wanted = (values > 0) & (np.abs(rows) * values <= VERTICAL_MARGIN * focal)
-        values[~wanted] = np.inf
-        values.sort(axis=0)
-        count = wanted.sum(axis=0)
-        pick = np.minimum(count * NEAR_PERCENT // 100, len(values) - 1)
-        near = values[pick, np.arange(values.shape[1])]
-        seen = (count >= 3) & np.isfinite(near)
-        near = near[seen]
-        across = ((np.arange(width)[::COLUMN_STEP] - width / 2.0) / focal)[seen]
+        near, across = self._scan(depth, moving)
 
         angle = math.radians(heading)
         # Moving 1 metre straight ahead along each ray moves this far on the map.
@@ -143,6 +119,35 @@ class OccupancyMap:
         np.clip(self._log_odds, self._most_free, self._most_blocked, out=self._log_odds)
         self._last_hit[hits] = now
         self._refresh_cells()
+
+    @staticmethod
+    def _scan(depth, moving=()):
+        """The nearest distance in each direction, and how far across each direction points."""
+        height, width = depth.shape
+        if height < 1 or width < 1:
+            return np.zeros(0), np.zeros(0)
+        focal = FOCAL_LENGTH * width / 960.0
+        if len(moving):
+            depth = np.array(depth, dtype=np.float32)
+            for left, top, box_width, box_height in moving:
+                edge = 0.15 * box_width  # boxes are rarely exact
+                depth[max(0, int(top)):max(0, int(top + box_height)),
+                      max(0, int(left - edge)):max(0, int(left + box_width + edge))] = np.nan
+
+        # Keep only points close to the drone's own height. How many rows that is
+        # depends on the distance: near things fill much more of the picture.
+        values = np.array(depth[::ROW_STEP, ::COLUMN_STEP], dtype=np.float32)
+        rows = np.arange(height, dtype=np.float32)[::ROW_STEP, None] - height / 2.0
+        with np.errstate(invalid="ignore"):
+            wanted = (values > 0) & (np.abs(rows) * values <= VERTICAL_MARGIN * focal)
+        values[~wanted] = np.inf
+        values.sort(axis=0)
+        count = wanted.sum(axis=0)
+        pick = np.minimum(count * NEAR_PERCENT // 100, len(values) - 1)
+        near = values[pick, np.arange(values.shape[1])]
+        seen = (count >= 3) & np.isfinite(near)
+        across = (np.arange(width)[::COLUMN_STEP] - width / 2.0) / focal
+        return near[seen], across[seen]
 
     def _mark(self, grid, x, y):
         """Set the cells under these map points, ignoring any outside the map."""
