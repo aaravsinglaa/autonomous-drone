@@ -27,6 +27,14 @@ python ground_test.py
 
 It checks the connection, battery and camera, and saves `test_photo.png`. It never takes off.
 
+To watch the camera live, keep the drone on the ground and run:
+
+```
+python live_video.py
+```
+
+It only shows video and can't fly the drone. The top line says how much of the video is arriving. Press Q to stop.
+
 ## 2. Keyboard remote
 
 Fly in an open, well-lit room, away from people and pets.

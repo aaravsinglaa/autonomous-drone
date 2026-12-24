@@ -243,3 +243,10 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 - No crashes in any of them. So the positions are better, but the drone doesn't find things more often.
 - Rooms 9000 to 9023 were flown before the simulator fix.
 - **Still open:** it waits for ever if someone stands still right next to it.
+
+## 2026-12-24: Watching the drone's camera live
+
+- **More video checks at home:** 7% again with the drone cool and 2 to 3 metres away. Aarav's later runs were about 7 to 8%. The frame numbers in the recordings run up to 29 between keyframes, so the drone does make 30 frames a second. They get lost on the way.
+- **`live_video.py`** shows the camera live. It can only ask for video and the battery level, never take off or move. It shows how much is arriving and marks an old picture, so lost video isn't mistaken for a broken window.
+- Tested with a recording from the real drone, played at its real speed: 6 pictures in 12 seconds, with only the top strip clear. Not yet run with the real drone or on the Mac.
+- **Red light:** it flashes green during a check and red between checks, so it seems to mean nothing is controlling the drone. The manual gives fast yellow for that and red for low battery, so this isn't confirmed.

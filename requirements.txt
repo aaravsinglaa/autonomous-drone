@@ -1,5 +1,6 @@
 djitellopy==2.5.0
 pygame-ce==2.5.8
+av
 pillow
 mediapipe==0.10.31
 vosk
