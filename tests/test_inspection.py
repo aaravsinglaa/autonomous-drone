@@ -46,7 +46,7 @@ class SafetyAndInterfacesTest(unittest.TestCase):
 
             remote = tello_remote.Remote()
             remote.last_state = {"bat": float("nan")}
-            remote.last_state_change = remote.time.time()
+            remote.last_state_change = tello_remote.time.time()
             sent = []
             remote.send = sent.append
             remote.takeoff()
