@@ -162,3 +162,13 @@
 - **Thinker:** the agent's version chose a new destination on every update, so it never arrived anywhere. Rewritten. It now remembers places, explores the edge of the map, and only picks places it can reach.
 - **Best bug of the day:** a person walking past left a trail of ghost walls on the map, which blocked doorways. Boxes around people are now left out of the wall map.
 - An inspector agent found four smaller bugs. The real one: the keyboard remote kept sending movement after the drone's signal was lost. It now hovers.
+
+## 2026-12-24: 3D view, position and the learned pilot
+
+- **3D view:** `view3d.py` draws what the drone knows, with walls, people, the target and its path. The agent's version turned a room's outer wall into one solid block and dropped any wall that was partly behind the camera. Rewritten around the real search mission, at about 50 pictures a second on a test computer.
+- **Position:** `locate.py` ignored sideways flight, and its correction moved the drone onto the landmark instead of shifting it by the difference. Rewritten. In 200 made-up flights it's off by 0.6 m on average after a minute with only the drone's sensors, and 0.1 m with landmarks. The true position is inside its stated error 96% of the time.
+- The units and directions of the Tello's speed readings aren't documented clearly, so they still need checking on the real drone.
+- **Learned pilot:** in the agent's version, training crashed on the first step, and its demo gave the network the answer in its input. Rewritten, about 650,000 numbers.
+- **Proof that it can learn:** on made-up pictures of a post, it goes round the correct side on over 99% of new ones. With shuffled answers it only guesses, so nothing leaks. It warned about 91 to 100% of crashes over four training runs, with 1 to 13% false alarms.
+- It hasn't learned to fly yet. That needs thousands of simulated flights.
+- All of these passed their own tests before review.

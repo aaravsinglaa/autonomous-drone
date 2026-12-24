@@ -118,6 +118,18 @@ Type an order such as `find the red backpack then come back`, and it prints each
 
 In 80 simulated rooms it had never seen, it found the target and came back in 75, with no crashes. It knows its exact position there, which a real drone does not.
 
+## 9. See what it knows in 3D
+
+```
+python view3d.py
+```
+
+It plays a whole search mission in simulation. Press 1, 2 or 3 to change the camera, and add `--video` to save it. `python view3d.py --street` shows a made-up street.
+
+## 10. The learned pilot
+
+`network.py` is a small neural network from depth pictures to a path and stick movements. `python network.py` trains it on simple made-up pictures to show that it can learn. It hasn't been trained to fly yet.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.
