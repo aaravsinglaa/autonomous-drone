@@ -126,14 +126,14 @@ python thinker.py
 
 Type an order such as `find the red backpack then come back`, and it prints each decision with its reason. `python world.py` lets you fly the simulated room yourself, and `python occupancy.py` shows the map filling in.
 
-You can also say `go to the left door` or `the chair next to the bed`. If two things fit, it asks which one, and `no, the other one` works too.
+The brain also understands `go to the left door` and `the chair next to the bed`. If two things fit, it asks which one, and `no, the other one` works too. That part is tested on its own: the simulated room only has one of each thing.
 
 Results on simulated rooms it had never seen, with no crashes in any of these:
 
 | | Found it and came back |
 | --- | --- |
 | Exact position, perfect camera | 75 of 80 |
-| The position drifts, the camera makes mistakes and mixes things up | 21 of 22 |
+| The position drifts, the camera makes mistakes and mixes things up | 38 of 42 |
 
 ## 9. See what it knows in 3D
 

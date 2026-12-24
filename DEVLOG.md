@@ -214,5 +214,6 @@ Checked the next four agents' files (32 to 35).
 - **Marking the real models:** `visioncheck.py` tests the finder and depth on photos I take and measure. Agent 35's version was 850 lines, ran the model 56 times per photo to choose a limit, and its own test ran for minutes. Rewritten in 250.
 - **Not used:** agent 33's `depthscale.py`, which works out the depth error from the floor. With the floor in clear view, only about half of its answers were within 5%, the worst was 39% off, and a low table always fooled it. Measuring the error once with a tape is simpler and better.
 - **Found on the way:** a person walking past could leave a wall on the map that isn't there. Once, it hovered 3 minutes because it saw no way home. It now looks around again.
-- **All of it together** (drift, camera mistakes, 50% look-alike): 21 of 22 rooms, no crashes. Before the look-alike work, drift with mistakes was 17 of 20.
+- **A crash into a person:** one flight, before these changes, set off again with a still person half a metre ahead, because the camera had missed them for 2 seconds. It now also waits for people it isn't sure about, and never flies forward into something close in the newest picture, whatever the map says.
+- **All of it together** (drift, camera mistakes, 50% look-alike): 38 of 42 rooms, no crashes. Two of the others ended away from home and two didn't find it. Before this, drift with mistakes was 17 of 20.
 - Still all in simulation. The numbers for how often a camera mixes things up are guesses until `visioncheck.py` is run on real photos.
