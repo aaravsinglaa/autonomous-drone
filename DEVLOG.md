@@ -99,3 +99,9 @@
 - Tests: made-up circles at five speeds and sizes all worked. Waving, raising a hand and half loops never set it off. Random hand movement did 3 times in 300.
 - Found while testing: a moving hand passes through other signs, and pointing at the camera read as "land on hand". Now every sign except stop needs a still hand, and "land on hand" needs the thumb out.
 - Not tried live yet, and not connected to the drone.
+
+## 2026-12-24: Second live test
+
+- "Land on hand" stopped working live. The new thumb check was too strict, because it was tuned on one photo. It now adds up thumb and middle finger reach, and allows more tilt.
+- Spin was too easy to set off with a finger. It now follows the knuckle, so the whole hand has to move in a big circle.
+- Pressing C in the camera window saves 20 photos of a sign to `gesture_samples/` (kept off GitHub), to tune the rules on more real examples.

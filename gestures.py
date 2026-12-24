@@ -4,6 +4,7 @@ import sys
 import time
 import urllib.request
 from collections import deque
+from pathlib import Path
 
 import cv2
 import mediapipe as mp
@@ -69,6 +70,19 @@ def _palm_direction(world):
     return abs(across[1]) / size, abs(across[2]) / size
 
 
+def _is_spread(world):
+    """Tell a flat open hand from a finger pointing at the camera.
+
+    Adds up how far the thumb and the middle finger reach, compared with the palm.
+    In test photos a flat hand scored at least 1.31 and pointing at most 1.21.
+    """
+    points = [(p.x, p.y, p.z) for p in world]
+    palm = math.dist(points[0], points[9]) or 1
+    thumb = math.dist(points[4], points[5]) / palm
+    middle = math.dist(points[12], points[0]) / palm
+    return thumb + 0.5 * middle > 1.25
+
+
 def _classify_hand(landmarks, world, aspect=16 / 9):
     fingers = (
         (8, 6, 5),   # index
@@ -85,11 +99,7 @@ def _classify_hand(landmarks, world, aspect=16 / 9):
     if fold_count <= 1:
         up_or_down, towards_camera = _palm_direction(world)
         if towards_camera < 0.6:
-            # Pointing at the camera looks similar, but the thumb stays tucked in:
-            # at most 0.61 of a palm from the index knuckle, against 0.66 when flat.
-            points = [(p.x, p.y, p.z) for p in world]
-            thumb_out = math.dist(points[4], points[5]) / math.dist(points[0], points[9])
-            return "land on hand" if up_or_down > 0.6 and thumb_out > 0.63 else None
+            return "land on hand" if up_or_down > 0.4 and _is_spread(world) else None
     if fold_count == 0:
         return "stop"
 
@@ -136,14 +146,14 @@ def _get_task_landmarker():
 
 
 class MotionTracker:
-    """Follows the hand over time, to spot a finger drawing circles."""
+    """Follows the hand over time, to spot it moving in a big circle."""
 
     LOOP_SECONDS = 3.0  # a circle has to be finished within this time
     LOOP_DEGREES = 450  # one and a quarter turns
     STILL_SECONDS = 0.35
 
     def __init__(self):
-        self.points = deque()  # (time, fingertip x, fingertip y, hand size)
+        self.points = deque()  # (time, knuckle x, knuckle y, hand size)
         self.spin_until = 0.0
 
     def add(self, now, landmarks, aspect):
@@ -152,7 +162,8 @@ class MotionTracker:
         size = max(max(xs) - min(xs), max(ys) - min(ys))
         if self.points and now - self.points[-1][0] > 0.5:
             self.points.clear()  # the hand was gone too long to be one movement
-        self.points.append((now, xs[8], ys[8], size))
+        # The knuckle only moves with the whole hand, so wiggling a finger is ignored.
+        self.points.append((now, xs[5], ys[5], size))
         while now - self.points[0][0] > self.LOOP_SECONDS:
             self.points.popleft()
         if self._drew_circle():
@@ -170,7 +181,7 @@ class MotionTracker:
             max(p[1] for p in recent) - min(p[1] for p in recent),
             max(p[2] for p in recent) - min(p[2] for p in recent),
         )
-        return moved < 0.3 * recent[-1][3]
+        return moved < 0.45 * recent[-1][3]
 
     def _drew_circle(self):
         points = list(self.points)
@@ -187,8 +198,8 @@ class MotionTracker:
         distances = [math.dist(centre, point) for point in zip(xs, ys)]
         average = sum(distances) / len(distances)
         hand_size = sorted(p[3] for p in points)[len(points) // 2]
-        # Too small is a shaky hand. Passing near the middle is a wave, not a loop.
-        if average < 0.25 * hand_size or min(distances) < 0.3 * average:
+        # The circle has to be big compared with the hand. Passing near the middle is a wave, not a loop.
+        if average < 0.35 * hand_size or min(distances) < 0.3 * average:
             return False
         width, height = max(xs) - min(xs), max(ys) - min(ys)
         if min(width, height) < 0.3 * max(width, height):
@@ -211,7 +222,7 @@ _motion = MotionTracker()
 def read_gesture(frame):
     """Return a gesture once it is certain, or None.
 
-    Held signs need 10 matching frames in a row. "spin" needs a finger circle.
+    Held signs need 10 matching frames in a row. "spin" needs a big circle.
     """
     global _candidate, _candidate_count
 
@@ -248,13 +259,35 @@ def read_gesture(frame):
     return None
 
 
+def save_samples(capture, seconds=4, count=20):
+    """Save photos of a sign, so the rules above can be checked against real hands."""
+    folder = Path(__file__).parent / "gesture_samples" / time.strftime("%H%M%S")
+    folder.mkdir(parents=True, exist_ok=True)
+    start = last = time.monotonic()
+    saved = 0
+    while saved < count and time.monotonic() - start < seconds * 2:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        if time.monotonic() - last >= seconds / count:
+            last = time.monotonic()
+            cv2.imwrite(str(folder / f"{saved:02}.jpg"), frame)
+            saved += 1
+        shown = frame.copy()
+        text = f"Hold the sign: {saved}/{count}"
+        cv2.putText(shown, text, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+        cv2.imshow("MediaPipe Gestures", shown)
+        cv2.waitKey(1)
+    print(f"Saved {saved} photos in {folder}")
+
+
 def main():
     capture = cv2.VideoCapture(0)
     if not capture.isOpened():
         print("Could not open webcam.", file=sys.stderr)
         return 1
 
-    print("Show stop (palm to camera), photo (thumbs up), land (fist), land on hand (flat hand), or spin (circle a finger). Press q to quit.")
+    print("Show stop (palm to camera), photo (thumbs up), land (fist), land on hand (flat hand), or spin (big circle). Press c to save photos of a sign, q to quit.")
     try:
         while True:
             ok, frame = capture.read()
@@ -276,8 +309,11 @@ def main():
             )
             cv2.imshow("MediaPipe Gestures", frame)
 
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
                 break
+            if key == ord("c"):
+                save_samples(capture)
     finally:
         capture.release()
         cv2.destroyAllWindows()
