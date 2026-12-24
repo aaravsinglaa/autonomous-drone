@@ -6,7 +6,7 @@ The first version is a keyboard remote for my Mac, with the camera feed in a win
 
 ## Setup (on your normal Wi-Fi)
 
-Use Python 3.11 to 3.13, in the Mac's own Terminal app.
+Use Python 3.12 to 3.14, in the Mac's own Terminal app.
 
 ```
 python3 --version

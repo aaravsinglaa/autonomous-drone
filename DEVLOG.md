@@ -17,3 +17,8 @@
 **Tested:** against a simulated drone only (takeoff, flying, photo, landing, emergency stop, low battery, stopping mid-flight).
 
 **Next:** run the ground test on the real drone.
+
+## 2026-12-24: Python 3.14 support
+
+- Switched from `pygame` to `pygame-ce`, because `pygame` has no ready-made build for Python 3.14.
+- Reran the simulated flight and ground test on Python 3.14. Both passed.
