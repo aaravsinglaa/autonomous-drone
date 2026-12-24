@@ -53,6 +53,25 @@ Every file uses these, so the parts fit together.
 - **Depth maps** are float arrays the same size as the picture, holding metres straight ahead (not along the ray). `nan` means unknown.
 - **Map grid:** a 2D `int8` array called `cells`, where `cells[row, column]` is -1 for unknown, 0 for free and 100 for blocked. Columns follow x and rows follow y. `origin` is the `(x, y)` of the outer corner of `cells[0, 0]`, and `cell_size` is 0.1 metres.
 
+## The scene
+
+Everything the drone knows at one moment is a plain dictionary. The pilots fill it in, and the 3D view, the brain and the flight log read it. Any part can be missing, so readers must cope without it.
+
+| Key | What it holds |
+| --- | --- |
+| `time` | seconds |
+| `pose` | `(x, y, height, heading)` |
+| `pose_error` | how far off the position could be, in metres |
+| `things` | list of dictionaries: `id`, `name`, `x`, `y`, `x_speed`, `y_speed`, `uncertainty`, `last_seen`, `confirmed` |
+| `cells`, `origin`, `cell_size` | the map grid |
+| `path` | list of `(x, y)` points still to fly |
+| `goal` | `(x, y)` or `None` |
+| `target` | what it was asked to find, such as "red backpack", or `None` |
+| `state` | one word, such as `SCAN` |
+| `reason` | one short sentence saying why |
+| `crash_risk` | 0 to 1, or `None` |
+| `battery` | percent, or `None` |
+
 ## Safety
 
 - Unknown is never treated as safe.
