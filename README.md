@@ -79,6 +79,15 @@ curl -L -o ~/models/yolox.onnx https://media.githubusercontent.com/media/opencv/
 python objects.py bottle
 ```
 
+## 6. Background blur and flight log
+
+```
+python background.py
+python flight_log.py flights/FILE.csv
+```
+
+The first blurs everything behind you on the webcam. The second turns a recorded flight into a picture with its path, height, time and distance. Neither is connected to `pilot.py` yet.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.

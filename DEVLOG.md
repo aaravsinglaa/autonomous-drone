@@ -126,3 +126,11 @@
 - Review found that the object tracker reported a ball, a bottle and a dog in a blank grey picture. The model's scores were already between 0 and 1, but the code squashed them a second time, so everything passed. All its tests passed too, because they used made-up scores. Fixed, and checked with the real model on real photos.
 - Safety gap fixed: changing direction kept moving the old way for two more steps, and it could keep climbing above 250 cm after a height jump. Both now stop at once.
 - Neither is connected to `pilot.py` yet.
+
+## 2026-12-24: Background blur and flight log
+
+- Two more VS Code agents built `background.py` (blurs the room behind a person) and `flight_log.py` (records a flight and draws it).
+- Blur fixes: with nobody in view, parts of the room stayed sharp, and a person filling the whole picture got blurred. Both came from stretching the model's scores to always run from 0 to 1. The blur is also stronger now, and takes about 15 ms a frame on a test computer instead of 35.
+- Log fixes: the map stretched to fill its box, so a round flight looked like an oval. It now uses one scale, with a 1 m marker. Broken numbers in a damaged file crashed it and are now skipped.
+- The blur was checked on a real photo with an older copy of the same kind of model, not the exact one it downloads. It still needs a live try.
+- Next: search for anything described in words, and judge distance from one camera.
