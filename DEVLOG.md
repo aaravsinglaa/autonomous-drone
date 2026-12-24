@@ -152,3 +152,13 @@
 - **Map:** forgetting one old wall wiped every free space, 278 cells to 0. It couldn't see a table edge 13 cm below the drone. One of its safety tests never tested anything, because its map had no free space.
 - **Tracks:** one false sighting 2.5 m away dragged a still person by 1.1 m, and the matching got slower very quickly with more things in view. It now uses the real Hungarian method, checked against trying every combination.
 - Flown together through 20 simulated rooms: of 66,000 cells marked free, none was really solid. It was given the drone's true position, so drift isn't tested yet.
+
+## 2026-12-24: It finds things by itself
+
+- "Find the red backpack then come back" now works from start to finish in simulation: `thinker.py` decides, `occupancy.py` maps, `planner.py` finds the way.
+- **Result:** in 80 rooms it had never seen, it found the backpack and came back in 75. No crashes. The other 5 ran out of time or said it couldn't find it.
+- The simulation is kind to it: it knows its exact position, and the detector never makes mistakes. Drift and a real camera will make this much harder.
+- **Planner:** the agent's version finished 1 of 50 trips in its own test, which only checked for crashes, so it passed. Route following is rewritten.
+- **Thinker:** the agent's version chose a new destination on every update, so it never arrived anywhere. Rewritten. It now remembers places, explores the edge of the map, and only picks places it can reach.
+- **Best bug of the day:** a person walking past left a trail of ghost walls on the map, which blocked doorways. Boxes around people are now left out of the wall map.
+- An inspector agent found four smaller bugs. The real one: the keyboard remote kept sending movement after the drone's signal was lost. It now hovers.

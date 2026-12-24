@@ -108,6 +108,16 @@ python depth.py
 
 `mission.py` decides what to do with them: look around in steps, wait for three sightings that agree, move closer, and hover when it's as close as is safe. Distance from one camera is only an estimate.
 
+## 8. Find something and come back, in simulation
+
+```
+python thinker.py
+```
+
+Type an order such as `find the red backpack then come back`, and it prints each decision with its reason. `python world.py` lets you fly the simulated room yourself, and `python occupancy.py` shows the map filling in.
+
+In 80 simulated rooms it had never seen, it found the target and came back in 75, with no crashes. It knows its exact position there, which a real drone does not.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.
