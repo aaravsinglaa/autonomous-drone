@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import urllib.request
@@ -33,7 +34,24 @@ def _finger_is_extended(landmarks, tip_index, pip_index, mcp_index):
     )
 
 
-def _classify_hand(landmarks):
+def _thumb_stands_up(landmarks, aspect):
+    """Tell a thumbs up from a fist, where the thumb rests against the fingers.
+
+    Sizes are compared with the palm, so distance from the camera doesn't matter.
+    In test photos a thumbs up scored at least 0.36 and 0.54, and fists at most
+    0.18 and 0.22, so the limits sit in between.
+    """
+    points = [(point.x * aspect, point.y) for point in landmarks]
+    palm = math.dist(points[0], points[9])
+    if palm == 0:
+        return False
+    thumb_tip, fingers = points[4], points[5:]
+    height_above_fingers = (min(y for _, y in fingers) - thumb_tip[1]) / palm
+    nearest_finger = min(math.dist(thumb_tip, point) for point in fingers) / palm
+    return height_above_fingers > 0.27 and nearest_finger > 0.38
+
+
+def _classify_hand(landmarks, aspect=16 / 9):
     fingers = (
         (8, 6, 5),   # index
         (12, 10, 9), # middle
@@ -46,20 +64,7 @@ def _classify_hand(landmarks):
     if fold_count == 0:
         return "stop"
 
-    thumb_tip = landmarks[4]
-    thumb_ip = landmarks[3]
-    thumb_mcp = landmarks[2]
-    thumb_cmc = landmarks[1]
-
-    thumb_reach = _distance(thumb_tip, thumb_cmc)
-    thumb_joint_reach = _distance(thumb_ip, thumb_cmc)
-    thumb_is_extended = thumb_reach > thumb_joint_reach * 1.05
-    thumb_is_up = (
-        thumb_tip.y < thumb_ip.y - 0.025
-        and thumb_tip.y < thumb_mcp.y - 0.05
-    )
-
-    if fold_count == 4 and thumb_is_extended and thumb_is_up:
+    if fold_count == 4 and _thumb_stands_up(landmarks, aspect):
         return "photo"
 
     if fold_count == 4:
@@ -147,7 +152,8 @@ def read_gesture(frame):
     else:
         raise RuntimeError("This MediaPipe installation has no supported hand API.")
 
-    detected = _classify_hand(landmarks) if landmarks is not None else None
+    aspect = frame.shape[1] / frame.shape[0]
+    detected = _classify_hand(landmarks, aspect) if landmarks is not None else None
 
     if detected == _candidate:
         _candidate_count += 1

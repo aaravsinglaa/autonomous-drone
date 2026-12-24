@@ -78,3 +78,10 @@
 - Checked with typed phrases and made-up hand shapes. Neither is connected to the drone.
 
 **Next:** try both with a real hand and voice.
+
+## 2026-12-24: First real hand signal test
+
+- Open palm (stop), thumbs up (photo) and a sideways fist (land) worked on the webcam.
+- Bug found by testing: an upright fist read as "photo" instead of "land".
+- Fix: a thumbs up now needs the thumb clearly above and away from the fingers, compared with palm size. The limits come from measurements on seven real photos.
+- Checked on those photos, turned and mirrored: 202 of 202 correct, up from 146. All from one person in one room, so it needs more hands and lighting.
