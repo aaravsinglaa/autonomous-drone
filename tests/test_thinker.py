@@ -222,6 +222,39 @@ class InterruptionTest(unittest.TestCase):
         decision = thinker.update(self.scene(2), 2)
         self.assertEqual(decision.action, FOLLOW)
 
+    def beside(self, thinker, place, start, seconds, name="person"):
+        """What it decides at the end of someone being at place(t) for a while."""
+        for tick in range(int(seconds * 5) + 1):
+            now = start + tick / 5
+            x, y = place(now)
+            thing = dict(id=1, name=name, x=x, y=y, confirmed=True, last_seen=now)
+            decision = thinker.update(self.scene(now, things=[thing]), now)
+        return decision
+
+    def test_goes_around_someone_who_stands_still(self):
+        thinker = Thinker(home=(9.0, 9.0))
+        thinker.give_order("come back", 0)
+        # The position jumps about a little, as it does in flight.
+        still = lambda now: (0.7 + 0.1 * math.sin(9 * now), 0.0)
+        self.assertEqual(self.beside(thinker, still, 1, 4).action, HOVER)
+        self.assertEqual(self.beside(thinker, still, 5, 2).action, RETURN)
+        # One moment without seeing them isn't a new person.
+        thinker.update(self.scene(9), 9)
+        self.assertEqual(self.beside(thinker, still, 9.2, 0).action, RETURN)
+        # They walk to the other side, so it waits again.
+        self.assertEqual(self.beside(thinker, lambda now: (0.0, 0.7), 9.4, 1).action, HOVER)
+
+    def test_keeps_waiting_for_someone_who_moves(self):
+        thinker = Thinker(home=(9.0, 9.0))
+        thinker.give_order("come back", 0)
+        pacing = lambda now: (0.6 * math.sin(now), 0.6 * math.cos(now))
+        self.assertEqual(self.beside(thinker, pacing, 1, 20).action, HOVER)
+
+    def test_keeps_waiting_beside_the_person_it_follows(self):
+        thinker = Thinker()
+        thinker.give_order("follow me", 0)
+        self.assertEqual(self.beside(thinker, lambda now: (0.7, 0.0), 1, 20).action, HOVER)
+
     def test_lost_target_then_recovery_continues_plan(self):
         thinker = Thinker()
         thinker.give_order("find dog", 0)
