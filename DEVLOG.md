@@ -31,3 +31,13 @@
 - `ground_test.py` now watches the video for 8 seconds, saves the latest frame without green areas, and reports how many frames had them. It doesn't detect smeared frames, so the photo still needs a look.
 
 **Next:** rerun it to see if the green was only at the start.
+
+## 2026-12-24: Second ground test, video still broken
+
+- Only 1 frame arrived in 8 seconds and it was mostly green. The library then timed out waiting for video.
+- Commands work: battery 48%, temperature 65 C.
+- The drone flashed red, which the manual lists as low battery, even though it reported 48%.
+- The Tello phone app had no picture either, so the drone's own video is now a suspect. That corrects the earlier guess that the app or phone was at fault.
+- Added `video_check.py`, which counts raw video data without decoding it.
+
+**Next:** charge fully, then run `video_check.py`. No flying until the video is steady.
