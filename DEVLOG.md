@@ -224,3 +224,22 @@ Checked the next four agents' files (32 to 35).
 - **The longer `tracks.py`** did no better in full missions, 21 of 22 rooms, the same as the current one, with more than twice the code.
 - **`autopilot.py`** joins everything in one loop, but one mission took 6 minutes to simulate and ran out of time. `practise()` already does this job. Its use of `locate.py` is worth coming back to.
 - That trip test also showed a weak spot: when the position it was given wobbled by 15 cm, the current planner crashed on 3 of 30 trips. That test didn't include the new last-moment stop, so it needs running again with it.
+
+## 2026-12-24: Fixing what the review found
+
+A second chat reviewed seven of the agents' files by running them. No new features, only fixes.
+
+- **The planner's "3 crashes in 30 trips" came from the test, not the planner.** The map given to it was exactly as big as the room, so the left and bottom outer walls fell off its edge, and it planned routes through a 45 cm gap beside them. `tests/test_planner.py` had the same mistake. With all the walls, and a position that wanders by up to 15 cm, 60 of 60 trips arrive, with and without `stop_short()`.
+- With a position that is always wrong by the same amount, `stop_short()` leaves 3 of 60 trips stuck behind a corner. I tried sliding sideways after a second. That only saved 1 of the 3, so I left it out.
+- **People were placed at their front.** Depth measures the front of a thing, so `to_map()` now adds half its width. The typical error for a person went from 0.24 m to 0.07 m, and for the backpack from 0.17 m to 0.02 m. Doors and other flat things stay where they are.
+- **`visioncheck.py`** no longer crashes on a damaged `labels.json` or loses the new photo. It names the bad labels, and keeps a damaged file under another name.
+- **The simulator** started the person inside a target in 8 of 200 rooms. They could never move, so the drone waited for them until the time ran out.
+
+| Full missions: drift, camera mistakes, 50% look-alike | Before | After |
+| --- | --- | --- |
+| Rooms 9000 to 9023 | 22 of 24 | 21 of 24 |
+| Rooms 9100 to 9139 | 37 of 40 | 38 of 40 |
+
+- No crashes in any of them. So the positions are better, but the drone doesn't find things more often.
+- Rooms 9000 to 9023 were flown before the simulator fix.
+- **Still open:** it waits for ever if someone stands still right next to it.
