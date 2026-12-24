@@ -174,15 +174,40 @@ def report(results, limit):
     return lines
 
 
+def usable(row):
+    """A whole label: a file name, and a box and distance or neither."""
+    if not isinstance(row, dict) or not isinstance(row.get("file"), str):
+        return False
+    if not isinstance(row.get("words"), str) or not {"box", "metres"} <= row.keys():
+        return False
+    box, metres = row["box"], row["metres"]
+    if box is None:
+        return metres is None
+    numbers = [*box, metres] if isinstance(box, list) and len(box) == 4 else []
+    return (len(numbers) == 5 and all(type(n) in (int, float) and math.isfinite(n) for n in numbers)
+            and min(numbers[:2]) >= 0 and min(numbers[2:]) > 0)
+
+
+def read_labels(labels):
+    """Everything in the labels file, or None if it's damaged."""
+    try:
+        rows = json.loads(labels.read_text()) if labels.exists() else []
+    except ValueError:
+        return None
+    return rows if isinstance(rows, list) else None
+
+
 def load(folder=FOLDER):
     """The labelled photos, and a list of any it couldn't use."""
     photos, problems = [], []
     labels = folder / LABELS.name
-    try:
-        rows = json.loads(labels.read_text()) if labels.exists() else []
-    except ValueError:
+    rows = read_labels(labels)
+    if rows is None:
         return [], [f"{labels} is damaged."]
-    for row in rows:
+    for number, row in enumerate(rows, 1):
+        if not usable(row):
+            problems.append(f"Label {number} in {labels.name} is damaged or incomplete.")
+            continue
         picture = cv2.imread(str(folder / row["file"]))
         if picture is None:
             problems.append(f"{row['file']} is missing or damaged.")
@@ -194,7 +219,10 @@ def load(folder=FOLDER):
 def save(picture, words, box, metres, folder=FOLDER):
     folder.mkdir(parents=True, exist_ok=True)
     labels = folder / LABELS.name
-    rows = json.loads(labels.read_text()) if labels.exists() else []
+    rows = read_labels(labels)
+    if rows is None:  # keep it, in case it can be repaired by hand
+        labels.rename(folder / f"labels-damaged-{time.time_ns()}.json")
+        rows = []
     name = f"{time.time_ns()}.png"  # never reused, even after deleting a photo
     if not cv2.imwrite(str(folder / name), picture):
         raise OSError("The photo couldn't be saved.")
@@ -255,7 +283,12 @@ def main(argv=None):
             return 1
         from depth import DepthCamera
         from finder import MIN_SCORE, Finder
-        print("\n".join(report(look(photos, Finder(score_threshold=LOWEST_SCORE), DepthCamera()),
+        try:
+            depth = DepthCamera()
+        except (OSError, RuntimeError, ImportError) as error:
+            depth = None  # the finder can still be marked
+            print(f"The depth model didn't start, so only the finder is marked: {error}")
+        print("\n".join(report(look(photos, Finder(score_threshold=LOWEST_SCORE), depth),
                                MIN_SCORE)))
     else:
         parser.print_help()
