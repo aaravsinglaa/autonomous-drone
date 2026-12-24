@@ -172,3 +172,20 @@
 - **Proof that it can learn:** on made-up pictures of a post, it goes round the correct side on over 99% of new ones. With shuffled answers it only guesses, so nothing leaks. It warned about 91 to 100% of crashes over four training runs, with 1 to 13% false alarms.
 - It hasn't learned to fly yet. That needs thousands of simulated flights.
 - All of these passed their own tests before review.
+
+## 2026-12-24: Drift, the first realistic problem
+
+Every number before this used the simulator's exact position and a detector that never makes mistakes. `practise()` in `thinker.py` can now turn on drift, and a camera that misses 25% of things, imagines the target now and then, and answers 0.4 s late.
+
+| Find the backpack and come back | Worked | Crashes |
+| --- | --- | --- |
+| Perfect position and camera | 24 of 24 | 0 |
+| Camera mistakes only | 20 of 20 | 0 |
+| Drift only, nothing done about it | 19 of 24 | 0 |
+| Drift, matched to the map grid (first try) | 10 of 24 | 0 |
+| Drift, matched to exact wall points (`scanmatch.py`) | 22 of 24 | 0 |
+
+- **Why the first try made it worse:** each picture lined up slightly inside the wall, the wall then grew there, and the next picture followed it. It walked 1.3 m off in 15 seconds. The new version compares with points from old views, which never change.
+- After 85 seconds of exploring, it's 0.22 m off on average, against 0.36 m without it. The worst flight was still 0.55 m off.
+- Agent 31 built `mapfix.py` for the same job. On the same flights it ended 1.25 m off, for the same reason as the first try, and its check for two places that look alike was switched off in the code. Not used.
+- "Come back" counts as working when it really ends within 1 m of the start.

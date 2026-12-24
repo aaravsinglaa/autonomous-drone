@@ -13,6 +13,7 @@ camera picture
    +--> objects.py     what everyday objects can I see?
    +--> depth.py       how far away is everything?
             |
+            +--> scanmatch.py  line up known walls, to correct drift
             +--> tracks.py     which object is which, and where is it heading?
             +--> occupancy.py  top-down map: free, blocked or unknown
                      |
