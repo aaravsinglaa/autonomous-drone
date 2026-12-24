@@ -1,0 +1,633 @@
+"""Decides what the drone should do next, and says why.
+
+It chooses where to go and what to look for. planner.py finds the route and safety.py
+has the last word, so there are no stick movements here. It never takes off.
+"""
+
+import math
+import re
+from dataclasses import dataclass
+from typing import NamedTuple, Optional
+
+import cv2
+import numpy as np
+
+
+LOOK_AROUND = "LOOK_AROUND"
+EXPLORE = "EXPLORE"
+GO_TO = "GO_TO"
+CONFIRM = "CONFIRM"
+WAIT = "WAIT"
+FOLLOW = "FOLLOW"
+RETURN = "RETURN"
+HOVER = "HOVER"
+ASK = "ASK"
+LAND = "LAND"
+
+# score = chance of success - distance - battery used - risk, each times its weight.
+SUCCESS_WEIGHT = 1.0
+DISTANCE_WEIGHT = 0.04  # per metre
+BATTERY_WEIGHT = 0.01  # per percent
+RISK_WEIGHT = 0.4
+BETTER_BY = 0.25  # only change plans for something clearly better
+
+BATTERY_PER_METRE = 0.5  # a rough guess, to be measured on the real drone
+HOME_BATTERY, LAND_BATTERY = 30, 15  # percent
+LOST_METRES = 0.5  # hover if the position could be further off than this
+PERSON_METRES = 1.0
+THERE = 0.6  # metres; planner.py may stop a little short of the exact point
+FOUND_THERE = 1.3  # close enough to something to check it
+LOOK_SECONDS = 10.0  # longest time to spend turning on the spot
+CHECK_SECONDS = 1.5  # how long a place must look empty before forgetting it
+VIEW_DEGREES, VIEW_METRES = 60, 3.5
+SEARCHED_METRES = 0.8  # don't explore this close to a spot already searched
+SMALLEST_EDGE = 3  # cells; ignore tiny gaps in the map
+TRIP_SECONDS = 45.0  # give up on one place after this long
+SEARCH_SECONDS = 300.0
+STUCK_SECONDS = 6.0  # not moving for this long means there's no way through yet
+DETOUR_SECONDS = 25.0  # then explore for a while before trying again
+DRONE_ROOM = 0.35  # metres it needs on every side, the same as OccupancyMap.safe_cells()
+REACH = 0.9  # an edge can be looked at from this far away
+SAME_PLACE = 0.3  # metres; sightings jump about a little
+
+# How much less sure it gets each second. People move, chairs don't.
+FADES = {"person": 0.025, "animal": 0.018, "furniture": 0.0005, "other": 0.002}
+ANIMALS = {"dog", "cat", "bird", "horse", "cow", "sheep"}
+FURNITURE = {"chair", "bench", "table", "couch", "bed", "desk", "cabinet", "sofa", "door"}
+TOO_UNSURE = 0.2  # below this, a memory isn't worth flying to
+
+
+def _number(value):
+    return (isinstance(value, (int, float, np.integer, np.floating))
+            and not isinstance(value, bool) and math.isfinite(value))
+
+
+def _place(value):
+    """The first two numbers of a place or pose, or None."""
+    if isinstance(value, (tuple, list)) and len(value) >= 2 and all(map(_number, value[:2])):
+        return float(value[0]), float(value[1])
+    return None
+
+
+def _words(value):
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"[\u2018\u2019']", "", value.lower())  # don't -> dont
+    return re.sub(r"[^a-z0-9]+", " ", value).strip()
+
+
+class Decision(NamedTuple):
+    action: str
+    goal: Optional[tuple] = None
+    target: Optional[str] = None
+    reason: str = ""
+    confidence: float = 1.0
+
+
+@dataclass
+class MemoryEntry:
+    name: str
+    place: tuple
+    seen_at: float
+    confidence: float  # now
+    sure_then: float  # when it was last seen
+
+
+class Memory:
+    """Where each thing was last seen. One place per name."""
+
+    def __init__(self):
+        self.records = {}
+
+    @staticmethod
+    def _fade(name):
+        words = set(name.split())
+        if words & {"person", "people"}:
+            return FADES["person"]
+        if words & ANIMALS:
+            return FADES["animal"]
+        return FADES["furniture" if words & FURNITURE else "other"]
+
+    def decay(self, now):
+        if not _number(now):
+            return
+        for name, entry in self.records.items():
+            age = max(0.0, now - entry.seen_at)
+            entry.confidence = max(0.0, entry.sure_then - self._fade(name) * age)
+
+    def confirm(self, name, place, now, confidence=0.9):
+        name, place = _words(name), _place(place)
+        if not name or place is None or not _number(now) or not _number(confidence):
+            return None
+        sure = max(0.0, min(1.0, float(confidence)))
+        self.records[name] = MemoryEntry(name, place, float(now), sure, sure)
+        return self.records[name]
+
+    remember = confirm
+
+    def get(self, name):
+        """The exact name, or the surest thing that is one: "backpack" fits "red backpack"."""
+        wanted = _words(name)
+        if wanted in self.records:
+            return self.records[wanted]
+        fits = [entry for known, entry in self.records.items()
+                if wanted and set(wanted.split()) <= set(known.split())]
+        return max(fits, key=lambda entry: entry.confidence, default=None)
+
+    def forget(self, name):
+        self.records.pop(_words(name), None)
+
+    def forget_place(self, place):
+        place = _place(place)
+        if place:
+            self.records = {name: entry for name, entry in self.records.items()
+                            if math.dist(entry.place, place) >= 0.01}
+
+    def items(self):
+        return list(self.records.items())
+
+
+def understand(words):
+    """Turn an order into steps. Anything unclear becomes ["ASK"], which never moves."""
+    text = _words(words)
+    if not text:
+        return ["ASK"]
+    if re.search(r"\b(dont|do not|never) (move|go|fly)\b", text):
+        return ["STOP"]
+    if re.search(r"\b(dont|do not|never|not|cant|shouldnt)\b", text):
+        return ["ASK"]
+    if re.search(r"\b(stop|halt|freeze)\b", text):
+        return ["STOP"]
+
+    seen = (re.search(r"\bwhere\b.*\b(?:see|saw)\b (.+)", text)
+            or re.search(r"\bwhere (?:was|is|were|are) (.+?)(?: last seen)?$", text))
+    if seen:
+        target = _target(seen.group(1))
+        return ["REMEMBER " + target] if target else ["ASK"]
+
+    steps = []
+    for part in re.split(r"\b(?:and then|then|and)\b", text):
+        part = part.strip()
+        if not part:
+            continue
+        find = re.search(r"\b(?:find|look for|search for|locate|go to|fly to) (.+)", part)
+        if re.search(r"\b(come|go|fly|return)\b.*\b(back|home)\b|^return$", part):
+            steps.append("RETURN")
+        elif find and _target(find.group(1)):
+            steps.append("FIND " + _target(find.group(1)))
+        elif re.search(r"\blook around\b|\bsearch the (room|house)\b|\bexplore\b", part):
+            steps.append("EXPLORE")
+        elif re.search(r"\bfollow me\b", part):
+            steps.append("FOLLOW ME")
+        elif re.search(r"\b(land|touch down)\b", part):
+            steps.append("LAND")
+        else:
+            return ["ASK"]  # one unclear part makes the whole order unclear
+    return steps or ["ASK"]
+
+
+def _target(words):
+    target = re.sub(r"^(?:(?:for|the|a|an|my|me) )+", "", words.strip())
+    target = re.sub(r"(?: please| now| for me)+$", "", target).strip()
+    return "" if target in ("", "it", "that", "this", "there", "the", "me", "please") else target
+
+
+class Thinker:
+    def __init__(self, home=(0.0, 0.0)):
+        self.home = tuple(home)
+        self.memory = Memory()
+        self.log = []  # each change of mind, with its time
+        self.last_decision = None
+        self.rejected = []
+        self._now = 0.0
+        self._clear("nothing")
+
+    def _clear(self, _why):
+        self.plan = []
+        self.target = None
+        self.stopped = False
+        self.searched = []  # places it has looked around from
+        self._started = None
+        self._trip = None  # (goal, started, why)
+        self._looking = None  # (started, last heading, degrees turned)
+        self._empty_since = {}
+        self._still_since = None  # (place, time) it last really moved
+        self._detour_until = -math.inf
+        self._result = ""
+
+    # --- orders ------------------------------------------------------------
+    def understand(self, words):
+        return understand(words)
+
+    def give_order(self, words, now):
+        steps = understand(words)
+        now = now if _number(now) else self._now
+        if steps == ["STOP"]:
+            return self.stop(now)
+        if steps == ["ASK"]:
+            # Forget the old plan too: an unclear order must not start or carry on a flight.
+            self._clear("unclear")
+            return self._say(ASK, None, "I didn't understand that. What should I do?", 1.0, now)
+        if steps[0].startswith("REMEMBER "):
+            name = steps[0][9:]
+            entry = self.memory.get(name)
+            if entry is None:
+                return self._say(HOVER, None, f"I haven't seen the {name}.", 1.0, now)
+            ago = max(0, round(now - entry.seen_at))
+            return self._say(HOVER, None, f"I last saw the {entry.name} {ago} seconds ago at "
+                             f"({entry.place[0]:.1f}, {entry.place[1]:.1f}).",
+                             entry.confidence, now)
+        self._clear("new order")
+        self.plan = steps
+        self._started = now
+        self._next_target()
+        return self._first_move(now)
+
+    def _next_target(self):
+        first = self.plan[0] if self.plan else ""
+        self.target = first[5:] if first.startswith("FIND ") else None
+        self._trip = None
+        self._looking = None
+
+    def _first_move(self, now):
+        step = self.plan[0]
+        if step == "LAND":
+            return self._say(LAND, None, "You asked me to land.", 1.0, now)
+        if step == "FOLLOW ME":
+            return self._say(FOLLOW, None, "Following you.", 0.9, now)
+        if step == "RETURN":
+            return self._say(RETURN, self.home, "Coming back.", 0.9, now)
+        entry = self.memory.get(self.target) if self.target else None
+        if entry and entry.confidence >= TOO_UNSURE:
+            return self._say(GO_TO, entry.place, f"I remember where the {self.target} was.",
+                             entry.confidence, now)
+        what = f"for the {self.target}" if self.target else "at the room"
+        return self._say(LOOK_AROUND, None, f"Looking around {what}.", 0.8, now)
+
+    def stop(self, now=None):
+        self._clear("stop")
+        self.stopped = True
+        return self._say(HOVER, None, "Stopped. Waiting for a new order.", 1.0,
+                         self._now if now is None else now)
+
+    # --- each moment -------------------------------------------------------
+    def update(self, scene, now):
+        scene = scene if isinstance(scene, dict) else {}
+        if not _number(now):
+            now = self._now
+        if scene.get("stop") is True and not self.stopped:
+            return self.stop(now)
+        if self.stopped:
+            return self._say(HOVER, None, "Stopped. Waiting for a new order.", 1.0, now)
+        self._remember(scene, now)
+        if not self.plan:
+            return self._say(HOVER, None, self._result or "Waiting for an order.", 1.0, now)
+        return self._interruption(scene, now) or self._continue(scene, now)
+
+    def _remember(self, scene, now):
+        self.memory.decay(now)
+        for thing in self._things(scene):
+            seen = thing.get("last_seen")
+            seen = seen if _number(seen) else now
+            unsure = thing.get("uncertainty")
+            unsure = unsure if _number(unsure) else 0.1
+            if now - seen <= 1.0:
+                self.memory.confirm(thing["name"], (thing["x"], thing["y"]), seen,
+                                    max(0.5, 1.0 - unsure))
+        for key in ("gone_at", "missing_at"):
+            self.memory.forget_place(scene.get(key))
+        self._forget_missing(scene, now)
+        self.memory.decay(now)
+
+    @staticmethod
+    def _things(scene):
+        things = scene.get("things")
+        for thing in things if isinstance(things, (list, tuple)) else ():
+            if (isinstance(thing, dict) and thing.get("confirmed") is True and thing.get("name")
+                    and _number(thing.get("x")) and _number(thing.get("y"))):
+                yield thing
+
+    def _forget_missing(self, scene, now):
+        """If it can clearly see the place and the thing isn't there, the thing has gone."""
+        pose = scene.get("pose")
+        here = _place(pose)
+        if here is None or len(pose) < 4 or not _number(pose[3]):
+            return
+        for name, entry in self.memory.items():
+            gap = math.dist(here, entry.place)
+            angle = math.degrees(math.atan2(entry.place[0] - here[0], entry.place[1] - here[1]))
+            off = abs((angle - pose[3] + 180) % 360 - 180)
+            visible = (0.7 < gap < VIEW_METRES and off < VIEW_DEGREES / 2 - 5
+                       and now - entry.seen_at > 0.5
+                       and self._line_clear(scene, here, entry.place, gap))
+            if not visible:
+                self._empty_since.pop(name, None)
+            elif now - self._empty_since.setdefault(name, now) >= CHECK_SECONDS:
+                self.memory.forget(name)
+                self._empty_since.pop(name)
+
+    def _grid(self, scene):
+        cells, origin, size = scene.get("cells"), _place(scene.get("origin")), scene.get("cell_size")
+        if (not isinstance(cells, np.ndarray) or cells.ndim != 2 or origin is None
+                or not _number(size) or size <= 0):
+            return None
+        return cells, origin, size
+
+    def _line_clear(self, scene, a, b, gap):
+        grid = self._grid(scene)
+        if grid is None:
+            return False
+        cells, origin, size = grid
+        # Stop just short of the thing, which may be marked as blocked itself.
+        for part in np.arange(0, max(0.0, gap - 0.5), size / 2) / gap:
+            column = int((a[0] + (b[0] - a[0]) * part - origin[0]) // size)
+            row = int((a[1] + (b[1] - a[1]) * part - origin[1]) // size)
+            if (not (0 <= row < cells.shape[0] and 0 <= column < cells.shape[1])
+                    or cells[row, column] != 0):
+                return False
+        return True
+
+    def _interruption(self, scene, now):
+        """The most important first. The plan is kept, so it carries on afterwards."""
+        battery, error = scene.get("battery"), scene.get("pose_error")
+        if _number(battery) and battery <= LAND_BATTERY:
+            return self._say(ASK, None, f"Battery is {battery:.0f}%. Can I land now?", 1.0, now)
+        if ((_number(error) and error > LOST_METRES) or scene.get("pose_uncertain") is True
+                or scene.get("location_uncertain") is True):
+            return self._say(HOVER, None, "I'm not sure where I am, so I'm hovering.", 1.0, now)
+        here = _place(scene.get("pose"))
+        close = scene.get("person_too_close") is True or (here is not None and any(
+            _words(t["name"]) == "person" and math.dist(here, (t["x"], t["y"])) < PERSON_METRES
+            for t in self._things(scene)))
+        if close and self.plan[0] != "LAND":
+            return self._say(HOVER, None, "Someone is close, so I'm waiting.", 1.0, now)
+        if _number(battery) and battery <= HOME_BATTERY and self.plan[0] not in ("RETURN", "LAND"):
+            self.plan = ["RETURN"]
+            self._next_target()
+            self._result = f"Battery is {battery:.0f}%, so I came home."
+            return self._say(RETURN, self.home, f"Battery is {battery:.0f}%, so I'm going home.",
+                             1.0, now)
+        if scene.get("lost_target") is True:
+            return self._say(HOVER, None, "I lost sight of it, so I'm waiting a moment.", 1.0, now)
+        return None
+
+    def _finish(self, now, reason):
+        """This step is done. Start the next one, or hover."""
+        self.plan.pop(0)
+        self._next_target()
+        self._result = reason
+        if self.plan:
+            return self._first_move(now)
+        return self._say(HOVER, None, reason, 1.0, now)
+
+    def _continue(self, scene, now):
+        step, here = self.plan[0], _place(scene.get("pose"))
+        if step == "LAND":
+            return self._say(LAND, None, "You asked me to land.", 1.0, now)
+        if step == "FOLLOW ME":
+            return self._say(FOLLOW, None, "Following you.", 0.9, now)
+        if step == "RETURN":
+            if here and math.dist(here, self.home) < THERE:
+                return self._finish(now, self._result if "Battery" in self._result
+                                    else "I'm back.")
+            return self._say(RETURN, self.home, "Coming back.", 0.9, now)
+
+        if now - self._started > SEARCH_SECONDS:
+            return self._finish(now, "Not found: I ran out of time."
+                                if self.target else "I ran out of time to look around.")
+        if self.target:
+            entry = self.memory.get(self.target)
+            if entry and entry.confidence >= TOO_UNSURE:
+                fresh = now - entry.seen_at <= 1.0
+                place = entry.place
+                last = self.last_decision
+                if last and last.action == GO_TO and math.dist(last.goal, place) < SAME_PLACE:
+                    place = last.goal
+                near = here is not None and math.dist(here, entry.place) <= FOUND_THERE
+                if near and fresh:
+                    self._say(CONFIRM, entry.place, f"This is the {self.target}.",
+                              entry.confidence, now)
+                    return self._finish(now, f"Found the {self.target}.")
+                if now >= self._detour_until and not self._stuck(here, now):
+                    self._trip = self._looking = None
+                    return self._say(GO_TO, place, f"Going to the {self.target}.",
+                                     entry.confidence, now)
+        return self._explore(scene, here, now)
+
+    def _stuck(self, here, now):
+        """No progress towards it, so there's probably no known way there yet."""
+        if here is None:
+            return False
+        last = self.last_decision
+        moving = last is not None and last.action in (GO_TO, EXPLORE)
+        if (not moving or self._still_since is None
+                or math.dist(here, self._still_since[0]) > SAME_PLACE):
+            self._still_since = (here, now)
+        elif now - self._still_since[1] > STUCK_SECONDS:
+            self._still_since = None
+            if last.action == GO_TO:
+                self._detour_until = now + DETOUR_SECONDS
+            return True
+        return False
+
+    def _explore(self, scene, here, now):
+        if self._grid(scene) is None:
+            return self._say(HOVER, None, "I don't have a map yet, so I'm hovering.", 1.0, now)
+        if here is None:
+            return self._say(HOVER, None, "I don't know where I am, so I'm hovering.", 1.0, now)
+        if self._trip:
+            goal, since, _ = self._trip
+            if (math.dist(here, goal) >= THERE and now - since < TRIP_SECONDS
+                    and not self._stuck(here, now)):
+                better = self._best_edge(scene, here)
+                if (better is None or better[0] < self._score(math.dist(here, goal), 1.0)
+                        + BETTER_BY or math.dist(better[1], goal) < 1.0):
+                    return self._say(EXPLORE, goal, self._trip[2], 0.6, now)
+            else:
+                # There, or it couldn't get there. Either way, don't pick it again.
+                self.searched.append(goal)
+                if math.dist(here, goal) < THERE:
+                    self._looking = (now, None, 0.0)
+            self._trip = None
+        elif not self.searched and self._looking is None:
+            self._looking = (now, None, 0.0)
+            self.searched.append(here)
+
+        if self._looking and not self._looked_enough(scene, now):
+            return self._say(LOOK_AROUND, None, f"Looking around for the {self.target}."
+                             if self.target else "Looking around.", 0.8, now)
+        self._looking = None
+
+        edge = self._best_edge(scene, here)
+        if edge is None:
+            return self._finish(now, f"Not found: I searched everywhere I can reach for the "
+                                f"{self.target}." if self.target
+                                else "I've seen everywhere I can reach.")
+        score, goal, area, distance, others = edge
+        self._trip = (goal, now, f"Exploring a new area {distance:.1f} m away.")
+        self.rejected = [f"an area {d:.1f} m away" for d in others[:1]] or ["giving up"]
+        return self._say(EXPLORE, goal, self._trip[2], max(0.2, min(0.9, score)), now)
+
+    def _looked_enough(self, scene, now):
+        started, last, turned = self._looking
+        pose = scene.get("pose")
+        if len(pose) >= 4 and _number(pose[3]):
+            if last is not None:
+                turned += abs((pose[3] - last + 180) % 360 - 180)
+            last = pose[3]
+        self._looking = (started, last, turned)
+        return turned >= 330 or now - started >= LOOK_SECONDS
+
+    @staticmethod
+    def _score(distance, success):
+        return (SUCCESS_WEIGHT * success - DISTANCE_WEIGHT * distance
+                - BATTERY_WEIGHT * BATTERY_PER_METRE * distance - RISK_WEIGHT * 0.1)
+
+    def _best_edge(self, scene, here):
+        """Where known free space meets the unknown, with the most to see for the least flying."""
+        grid = self._grid(scene)
+        if grid is None:
+            return None
+        cells, origin, size = grid
+        unknown = cv2.dilate((cells == -1).astype(np.uint8), np.ones((3, 3), np.uint8))
+        edge = ((cells == 0) & (unknown > 0)).astype(np.uint8)
+        count, groups = cv2.connectedComponents(edge, connectivity=8)
+        spots_free = self._reachable(cells, origin, size, here)
+        if spots_free is None:
+            return None
+        options = []
+        entry = self.memory.get(self.target) if self.target else None
+        for group in range(1, count):
+            rows, columns = np.where(groups == group)
+            if len(rows) < min(SMALLEST_EDGE, 0.3 / size):
+                continue
+            spots = np.column_stack((origin[0] + (columns + 0.5) * size,
+                                     origin[1] + (rows + 0.5) * size))
+            middle = spots[np.hypot(*(spots - spots.mean(axis=0)).T).argmin()]
+            # Fly to the closest place with enough room, not to the edge itself.
+            gaps = np.hypot(*(spots_free - middle).T)
+            if gaps.min() > REACH:
+                continue
+            goal = tuple(float(value) for value in spots_free[gaps.argmin()])
+            if any(math.dist(goal, old) < SEARCHED_METRES for old in self.searched):
+                continue
+            distance = math.dist(here, goal)
+            width = len(rows) * size
+            success = min(1.0, 0.3 + width / 3)
+            if entry:  # it knows where the target is, so look for a way there
+                success = max(0.1, 1.0 - math.dist(goal, entry.place) / 6)
+            options.append((self._score(distance, success), goal, width, distance))
+        if not options:
+            return None
+        options.sort(reverse=True)
+        return (*options[0], [option[3] for option in options[1:]])
+
+    @staticmethod
+    def _reachable(cells, origin, size, here):
+        """Every spot the drone can get to with room to spare, or None if there are none."""
+        free = np.pad((cells == 0).astype(np.uint8), 1)
+        blocked = np.pad((cells != 100).astype(np.uint8), 1, constant_values=1)
+        room = cv2.distanceTransform(blocked, cv2.DIST_L2, 5) * size > DRONE_ROOM
+        _, areas = cv2.connectedComponents((room & (free > 0)).astype(np.uint8), connectivity=4)
+        areas = areas[1:-1, 1:-1]
+        rows, columns = np.where(areas > 0)
+        if len(rows) == 0:
+            return None
+        spots = np.column_stack((origin[0] + (columns + 0.5) * size,
+                                 origin[1] + (rows + 0.5) * size))
+        near = np.hypot(*(spots - here).T).argmin()
+        return spots[areas[rows, columns] == areas[rows[near], columns[near]]]
+
+    # --- saying why --------------------------------------------------------
+    def _say(self, action, goal, reason, confidence, now):
+        decision = Decision(action, goal, self.target, reason, confidence)
+        self._now = now
+        last = self.last_decision
+        # Only changes of mind go in the log, or it would fill up 20 times a second.
+        if last is None or (last.action, last.goal, last.reason) != (action, goal, reason):
+            if action != EXPLORE:
+                self.rejected = ["carrying on" if action in (HOVER, ASK) else "hovering"]
+            self.log.append({"time": now, "decision": decision, "action": action, "goal": goal,
+                             "target": self.target, "reason": reason, "confidence": confidence,
+                             "rejected": list(self.rejected)})
+        self.last_decision = decision
+        return decision
+
+    def explain(self):
+        if self.last_decision is None:
+            return "I'm waiting for an order. I haven't decided anything yet."
+        first = re.split(r"[.?](?:\s|$)", self.last_decision.reason)[0]
+        return f"{first}. I decided against {self.rejected[0]}."
+
+
+def practise(order, seed=1, seconds=300, show=None):
+    """Carry out one order in the simulated room. Returns the thinker and the world.
+
+    It uses the simulator's true position, so drift isn't tested here.
+    """
+    from follow import Sticks
+    from occupancy import OccupancyMap
+    from planner import Planner
+    from tracks import Tracker, to_map
+    from world import World
+
+    world, room = World(seed), OccupancyMap(centre=(4.0, 4.0))
+    planner, tracker = Planner(), Tracker()
+    thinker = Thinker(home=world.pose[:2])
+    thinker.give_order(order, 0.0)
+    things, cells = [], room.cells
+    for tick in range(int(seconds * 20)):
+        now = tick / 20
+        if tick % 2 == 0:
+            depth = world.depth_picture()
+            seen = world.sightings()
+            room.add_depth(depth, world.pose, now,
+                           [box for name, box, _ in seen if name == "person"])
+            cells = room.safe_cells()
+            found = []
+            for name, box, score in seen:
+                x, y, width, height = box
+                patch = depth[y + height // 4:y + 3 * height // 4 + 1,
+                              x + width // 3:x + 2 * width // 3 + 1]
+                if np.isfinite(patch).any():
+                    found.append((name, to_map(box, float(np.nanmedian(patch)), world.pose), score))
+            things = [dict(name=t.name, x=t.position[0], y=t.position[1], confirmed=t.confirmed,
+                           x_speed=t.velocity[0], y_speed=t.velocity[1], last_seen=t.last_seen,
+                           uncertainty=t.uncertainty) for t in tracker.update(found, now)]
+        scene = dict(time=now, pose=world.pose, things=things, cells=room.cells,
+                     origin=room.origin, cell_size=room.cell_size)
+        decision = thinker.update(scene, now)
+        sticks = Sticks()
+        if decision.action == LOOK_AROUND:
+            sticks = Sticks(turn=50)
+        elif decision.goal:
+            people = [(t["x"], t["y"], t["x_speed"], t["y_speed"], t["uncertainty"])
+                      for t in things if t["name"] == "person" and t["confirmed"]]
+            sticks, _, _ = planner.update(cells, room.origin, room.cell_size, world.pose,
+                                          decision.goal, people, now)
+        world.step(sticks, 1 / 20)
+        if show and not show(world, room, decision):
+            break
+        if world.collided or not thinker.plan:
+            break
+    return thinker, world
+
+
+def _demo():
+    print("Try: find the red backpack then come back")
+    while True:
+        try:
+            order = input("Order (Enter to quit): ")
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not order:
+            break
+        thinker, world = practise(order)
+        for entry in thinker.log:
+            print(f"{entry['time']:6.1f} s  {entry['action']:<12} {entry['reason']}")
+        if world.collided:
+            print(f"Crashed into: {world.collided_with}")
+
+
+if __name__ == "__main__":
+    _demo()
