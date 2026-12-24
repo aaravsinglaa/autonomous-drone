@@ -563,6 +563,7 @@ class Thinker:
 def practise(order, seed=1, seconds=300, show=None):
     """Carry out one order in the simulated room. Returns the thinker and the world.
 
+    show(scene, world) is called every moment, and can return False to stop.
     It uses the simulator's true position, so drift isn't tested here.
     """
     from follow import Sticks
@@ -591,7 +592,7 @@ def practise(order, seed=1, seconds=300, show=None):
                               x + width // 3:x + 2 * width // 3 + 1]
                 if np.isfinite(patch).any():
                     found.append((name, to_map(box, float(np.nanmedian(patch)), world.pose), score))
-            things = [dict(name=t.name, x=t.position[0], y=t.position[1], confirmed=t.confirmed,
+            things = [dict(id=t.id, name=t.name, x=t.position[0], y=t.position[1], confirmed=t.confirmed,
                            x_speed=t.velocity[0], y_speed=t.velocity[1], last_seen=t.last_seen,
                            uncertainty=t.uncertainty) for t in tracker.update(found, now)]
         scene = dict(time=now, pose=world.pose, things=things, cells=room.cells,
@@ -606,8 +607,11 @@ def practise(order, seed=1, seconds=300, show=None):
             sticks, _, _ = planner.update(cells, room.origin, room.cell_size, world.pose,
                                           decision.goal, people, now)
         world.step(sticks, 1 / 20)
-        if show and not show(world, room, decision):
-            break
+        if show:
+            scene.update(state=decision.action, reason=decision.reason, target=thinker.target,
+                         goal=decision.goal, path=planner.path if decision.goal else [])
+            if not show(scene, world):
+                break
         if world.collided or not thinker.plan:
             break
     return thinker, world
