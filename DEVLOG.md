@@ -49,3 +49,11 @@
 - The drone reported a strong signal (90), so distance isn't the likely cause. Suspects: interference from nearby hotspot, Bluetooth or AirDrop radios, or the drone's own Wi-Fi.
 
 **Next:** turn the nearby radios off and run it again.
+
+## 2026-12-24: Ruled out the phone hotspot
+
+- Ran the video check three more times: 7%, 7% and 5% of frames, no keyframes. The last run was with the iPhone unplugged, so the hotspot isn't the cause.
+- Only about 20 to 40 KB arrives each second. The small header packets get through every second while the large picture packets don't, which looks like a very slow Wi-Fi link rather than random loss.
+- After a restart, the drone flashed its normal yellow, not red.
+
+**Next:** check the Mac's link speed and how busy the channel is, then test away from the home router.
