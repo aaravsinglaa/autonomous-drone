@@ -5,12 +5,15 @@ has the last word, so there are no stick movements here. It never takes off.
 """
 
 import math
+import random
 import re
 from dataclasses import dataclass
 from typing import NamedTuple, Optional
 
 import cv2
 import numpy as np
+
+import whichone
 
 
 LOOK_AROUND = "LOOK_AROUND"
@@ -49,6 +52,14 @@ DETOUR_SECONDS = 25.0  # then explore for a while before trying again
 DRONE_ROOM = 0.35  # metres it needs on every side, the same as OccupancyMap.safe_cells()
 REACH = 0.9  # an edge can be looked at from this far away
 SAME_PLACE = 0.3  # metres; sightings jump about a little
+OTHER_ONE = 0.8  # metres; further than this from the one you chose, it's another one
+SAME_THING = 0.5  # metres; two names this close are probably two guesses about one thing
+
+# Guesses to be measured on the real camera. The right thing is called something else in
+# about 1 look in 10, a look-alike in about 4 in 10. Each look moves the score by the log
+# of how much better one explains it than the other.
+RIGHT_NAME, WRONG_NAME = math.log(0.9 / 0.6), math.log(0.1 / 0.4)
+SURE = math.log(9)  # 9 to 1 either way
 
 # How much less sure it gets each second. People move, chairs don't.
 FADES = {"person": 0.025, "animal": 0.018, "furniture": 0.0005, "other": 0.002}
@@ -170,7 +181,8 @@ def understand(words):
         part = part.strip()
         if not part:
             continue
-        find = re.search(r"\b(?:find|look for|search for|locate|go to|fly to) (.+)", part)
+        find = re.search(r"\b(?:find|look for|search for|locate|"
+                         r"(?:go|fly|head)(?: over)? to) (.+)", part)
         if re.search(r"\b(come|go|fly|return)\b.*\b(back|home)\b|^return$", part):
             steps.append("RETURN")
         elif find and _target(find.group(1)):
@@ -200,6 +212,8 @@ class Thinker:
         self.last_decision = None
         self.rejected = []
         self._now = 0.0
+        self.whichone = whichone.WhichOne()
+        self._seen = ([], None)  # the latest things and pose
         self._clear("nothing")
 
     def _clear(self, _why):
@@ -214,6 +228,10 @@ class Thinker:
         self._still_since = None  # (place, time) it last really moved
         self._detour_until = -math.inf
         self._result = ""
+        self._looks = {}  # each thing's id: when it was last counted
+        self._doubts = []  # [place, score] for each possible target
+        self._separate = set()  # ids of other things seen beside the target, so not confused
+        self.not_it = []  # places of look-alikes
 
     # --- orders ------------------------------------------------------------
     def understand(self, words):
@@ -224,6 +242,9 @@ class Thinker:
         now = now if _number(now) else self._now
         if steps == ["STOP"]:
             return self.stop(now)
+        answer = self._answer(words, steps, now)
+        if answer:
+            return answer
         if steps == ["ASK"]:
             # Forget the old plan too: an unclear order must not start or carry on a flight.
             self._clear("unclear")
@@ -245,9 +266,58 @@ class Thinker:
 
     def _next_target(self):
         first = self.plan[0] if self.plan else ""
-        self.target = first[5:] if first.startswith("FIND ") else None
+        self.target = self._wanted = first[5:] if first.startswith("FIND ") else None
+        self._chosen = None  # where it is, once one is picked out of several
+        self._question = None  # (what it asked, when)
+        if self.target:
+            # "the left door" is looked for as "door". Which door is settled in _choose().
+            self.target = " ".join(whichone.split(self.target)[0]) or self.target
         self._trip = None
         self._looking = None
+
+    def _answer(self, words, steps, now):
+        """Is this about its last question or choice, like "the left one"? None if not."""
+        vague = steps == ["ASK"] or (steps[0].startswith("FIND ")
+                                     and not whichone.split(steps[0][5:])[0])
+        things, pose = self._seen
+        if not vague or pose is None or not self.whichone.asked:
+            return None
+        choice = self.whichone.choose(words, things, pose, now)
+        if choice.status not in (whichone.PICKED, whichone.ASK):
+            return None
+        if self._question is None:  # "no, the other one", after it set off
+            self._clear("new choice")
+            self._started = now
+            self.plan = ["FIND it"]
+        self._take(choice, now)
+        return self.last_decision
+
+    def _take(self, choice, now):
+        if choice.status == whichone.ASK:
+            self._question = (choice.say, now)
+            return self._say(ASK, None, choice.say, 1.0, now)
+        thing = choice.thing
+        self._question = self._wanted = None
+        self.target = _words(thing["name"])
+        self._chosen = (thing["x"], thing["y"])
+        self.memory.confirm(self.target, self._chosen, thing["last_seen"])
+        return self._say(GO_TO, self._chosen, choice.say, 0.9, now)
+
+    def _choose(self, now):
+        """Settle which one is meant, asking if needed. None once that's done."""
+        if self._question:
+            if now - self._question[1] > whichone.ANSWER_SECONDS:
+                return self._finish(now, "I didn't hear which one you meant.")
+            return self._say(ASK, None, self._question[0], 1.0, now)
+        things, pose = self._seen
+        if not self._wanted or pose is None:
+            return None
+        choice = self.whichone.choose(self._wanted, things, pose, now)
+        if choice.status in (whichone.PICKED, whichone.ASK):
+            return self._take(choice, now)
+        if not whichone.split(self._wanted)[1]:
+            self._wanted = None  # not seen yet, so the first one it finds will do
+        return None
 
     def _first_move(self, now):
         step = self.plan[0]
@@ -279,10 +349,71 @@ class Thinker:
             return self.stop(now)
         if self.stopped:
             return self._say(HOVER, None, "Stopped. Waiting for a new order.", 1.0, now)
+        pose = scene.get("pose")
+        good = _place(pose) and len(pose) >= 4 and _number(pose[3])
+        self._seen = ([t for t in self._things(scene) if _number(t.get("last_seen"))],
+                      pose if good else None)
+        self._judge(scene)
         self._remember(scene, now)
         if not self.plan:
             return self._say(HOVER, None, self._result or "Waiting for an order.", 1.0, now)
         return self._interruption(scene, now) or self._continue(scene, now)
+
+    def _is_target(self, thing):
+        return bool(self.target) and set(self.target.split()) <= set(_words(thing["name"]).split())
+
+    def _ruled_out(self, thing):
+        if not self._is_target(thing):
+            return False
+        place = (thing["x"], thing["y"])
+        if self._chosen and math.dist(self._chosen, place) > OTHER_ONE:
+            return True
+        # "The chair next to the bed" isn't any chair, so wait until that one is found.
+        if self._wanted and whichone.split(self._wanted)[1]:
+            return True
+        return any(math.dist(spot, place) < SAME_THING for spot in self.not_it)
+
+    def _judge(self, scene):
+        """Count what the camera calls each possible target, to catch look-alikes."""
+        if not self.target:
+            return
+        new = []
+        for thing in self._things(scene, confirmed=False):
+            seen = thing.get("last_seen")
+            if (_number(seen) and self._looks.get(thing.get("id")) != seen
+                    and _words(thing["name"]) != "person"):
+                self._looks[thing.get("id")] = seen
+                new.append((thing, (thing["x"], thing["y"])))
+        targets = [place for thing, place in new
+                   if self._is_target(thing) and not self._ruled_out(thing)]
+        for place in targets:
+            doubt = min(self._doubts, key=lambda d: math.dist(d[0], place), default=None)
+            if doubt is None or math.dist(doubt[0], place) > SAME_THING:
+                self._doubts.append([place, RIGHT_NAME])
+            else:
+                doubt[0] = place
+                doubt[1] += RIGHT_NAME
+        for thing, place in new:
+            if self._is_target(thing) or thing.get("id") in self._separate:
+                continue
+            if any(math.dist(place, target) < SAME_THING for target in targets):
+                self._separate.add(thing.get("id"))  # both in one picture: two things
+                continue
+            for doubt in self._doubts:
+                if math.dist(doubt[0], place) < SAME_THING:
+                    doubt[1] += WRONG_NAME
+        for doubt in [d for d in self._doubts if d[1] <= -SURE]:
+            self._doubts.remove(doubt)
+            self.not_it.append(doubt[0])
+            self._chosen = None
+            for name, entry in self.memory.items():
+                if (set(self.target.split()) <= set(name.split())
+                        and math.dist(entry.place, doubt[0]) < SAME_THING):
+                    self.memory.forget(name)
+
+    def _doubtful(self, place):
+        return any(score < SURE and math.dist(spot, place) < SAME_THING
+                   for spot, score in self._doubts)
 
     def _remember(self, scene, now):
         self.memory.decay(now)
@@ -291,7 +422,7 @@ class Thinker:
             seen = seen if _number(seen) else now
             unsure = thing.get("uncertainty")
             unsure = unsure if _number(unsure) else 0.1
-            if now - seen <= 1.0:
+            if now - seen <= 1.0 and not self._ruled_out(thing):
                 self.memory.confirm(thing["name"], (thing["x"], thing["y"]), seen,
                                     max(0.5, 1.0 - unsure))
         for key in ("gone_at", "missing_at"):
@@ -300,10 +431,11 @@ class Thinker:
         self.memory.decay(now)
 
     @staticmethod
-    def _things(scene):
+    def _things(scene, confirmed=True):
         things = scene.get("things")
         for thing in things if isinstance(things, (list, tuple)) else ():
-            if (isinstance(thing, dict) and thing.get("confirmed") is True and thing.get("name")
+            if (isinstance(thing, dict) and thing.get("name")
+                    and (thing.get("confirmed") is True or not confirmed)
                     and _number(thing.get("x")) and _number(thing.get("y"))):
                 yield thing
 
@@ -386,6 +518,9 @@ class Thinker:
             return self._say(LAND, None, "You asked me to land.", 1.0, now)
         if step == "FOLLOW ME":
             return self._say(FOLLOW, None, "Following you.", 0.9, now)
+        choosing = self._choose(now) if self.target else None
+        if choosing:
+            return choosing
         if step == "RETURN":
             if here and math.dist(here, self.home) < THERE:
                 return self._finish(now, self._result if "Battery" in self._result
@@ -404,6 +539,9 @@ class Thinker:
                 if last and last.action == GO_TO and math.dist(last.goal, place) < SAME_PLACE:
                     place = last.goal
                 near = here is not None and math.dist(here, entry.place) <= FOUND_THERE
+                if near and fresh and self._doubtful(entry.place):
+                    return self._say(HOVER, None, f"That might not be the {self.target}, "
+                                     "so I'm looking again.", 0.5, now)
                 if near and fresh:
                     self._say(CONFIRM, entry.place, f"This is the {self.target}.",
                               entry.confidence, now)
@@ -560,12 +698,14 @@ class Thinker:
         return f"{first}. I decided against {self.rejected[0]}."
 
 
-def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False):
+def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
+             lookalike=0.0):
     """Carry out one order in the simulated room. Returns the thinker and the world.
 
     show(scene, world) is called every moment, and can return False to stop.
     drift: only know the position roughly, with an error that grows, like a real drone.
     mistakes: a camera that misses things, imagines others and takes 0.4 s to answer.
+    lookalike: how often the suitcase is mistaken for the red backpack, 0 to 1.
     """
     from follow import Sticks
     from occupancy import OccupancyMap
@@ -580,6 +720,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False)
     thinker.give_order(order, 0.0)
     things, cells = [], room.cells
     matcher = WallMatcher()
+    mixed_up = random.Random(seed)
     waiting = []  # what the camera saw, until the answer is ready
     for tick in range(int(seconds * 20)):
         now = tick / 20
@@ -601,6 +742,9 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False)
                     # What it imagines is as likely to be the target as anything else.
                     seen = [("red backpack" if name == "unknown" else name, box, score)
                             for name, box, score in seen]
+                if lookalike:
+                    seen = [("red backpack" if "suitcase" in name and mixed_up.random() < lookalike
+                             else name, box, score) for name, box, score in seen]
                 waiting.append((now + (0.4 if mistakes else 0), now, seen, depth, pose))
         while waiting and waiting[0][0] <= now:
             _, taken, seen, old_depth, old_pose = waiting.pop(0)
