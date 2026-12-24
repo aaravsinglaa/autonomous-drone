@@ -23,10 +23,31 @@ python ground_test.py
 
 It checks the connection, battery and camera, and saves `test_photo.png`. It never takes off.
 
+## 2. Keyboard remote
+
+Fly in an open, well-lit room, away from people and pets.
+
+```
+python tello_remote.py
+```
+
+| Key | Action |
+| --- | --- |
+| T | Take off |
+| L or Esc | Land |
+| W / S / A / D | Forward / back / left / right |
+| Up / Down | Climb / sink |
+| Left / Right | Turn |
+| 1 / 2 / 3 | Slow / medium / fast |
+| P | Save a photo |
+| Backspace | Emergency: motors off, the drone falls |
+
+Let go of the keys to hover. Closing the window lands the drone.
+
 ## Roadmap
 
 - [x] Ground test
-- [ ] Keyboard remote with live video
+- [x] Keyboard remote with live video
 - [ ] Computer vision: detect and follow objects
 - [ ] AI: let the drone make its own flight decisions
 
