@@ -144,3 +144,11 @@
 - **Finder:** boxes drawn on the video could get into the picture the model was looking at, and an answer about the last search could count for the next one. Both fixed. Box positions are right on wide, square-ish and tall pictures.
 - **Pilot:** the new tests found that the microphone stayed open if voice crashed. Fixed.
 - **Not tested here:** the real finder and depth models, for accuracy or speed. If one look takes much over half a second, distances count as unknown and the drone won't move forward.
+
+## 2026-12-24: A world to practise in, a map and moving things
+
+- Three more VS Code agents built `world.py` (a simulated room), `occupancy.py` (the map) and `tracks.py` (follows moving things). All their own tests passed.
+- **World:** a flat wall read 2.0 m in the middle of the picture and 2.4 m at the edges, anything behind a small object disappeared, and 4 of 150 targets had no wide enough route. The drone also "hit" boxes it was flying over.
+- **Map:** forgetting one old wall wiped every free space, 278 cells to 0. It couldn't see a table edge 13 cm below the drone. One of its safety tests never tested anything, because its map had no free space.
+- **Tracks:** one false sighting 2.5 m away dragged a still person by 1.1 m, and the matching got slower very quickly with more things in view. It now uses the real Hungarian method, checked against trying every combination.
+- Flown together through 20 simulated rooms: of 66,000 cells marked free, none was really solid. It was given the drone's true position, so drift isn't tested yet.

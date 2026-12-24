@@ -51,7 +51,7 @@ Every file uses these, so the parts fit together.
 - **Pictures** are OpenCV BGR arrays. Boxes are `(x, y, width, height)` in pixels from the top left.
 - **Camera:** 960x720, 70 degrees wide, level, facing forward. That makes the focal length about 686 pixels. A point `right` metres to the side and `ahead` metres in front appears at column `480 + 686 * right / ahead`.
 - **Depth maps** are float arrays the same size as the picture, holding metres straight ahead (not along the ray). `nan` means unknown.
-- **Map grid:** a 2D `int8` array called `cells`, where `cells[row, column]` is -1 for unknown, 0 for free and 100 for blocked. Columns follow x and rows follow y. `origin` is the `(x, y)` of the outer corner of `cells[0, 0]`, and `cell_size` is 0.1 metres.
+- **Map grid:** a 2D `int8` array called `cells`, where `cells[row, column]` is -1 for unknown, 0 for free and 100 for blocked. Columns follow x and rows follow y. `origin` is the `(x, y)` of the outer corner of `cells[0, 0]`, and `cell_size` is 0.1 metres. The simulated room runs from 0 to 8 metres, so centre its map on `(4, 4)`.
 
 ## The scene
 
@@ -79,7 +79,7 @@ Everything the drone knows at one moment is a plain dictionary. The pilots fill 
 - When unsure, hover.
 - Stop and land beat everything else.
 - Only a person pressing T can take off.
-- Nothing outside `ground_test.py`, `tello_remote.py` and `video_check.py` talks to the real drone.
+- Only `ground_test.py`, `tello_remote.py`, `video_check.py`, `dronelink.py` and `preflight.py` may talk to the real drone. Everything else, including the game controller, only suggests `Sticks`.
 
 ## Testing
 
