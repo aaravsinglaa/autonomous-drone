@@ -96,7 +96,11 @@ class World:
             if self._targets_reachable():
                 break
 
-        person_x, person_y = self._random_free_point(margin=0.35)
+        self.person = MovingPerson(0.0, 0.0, self.rng)
+        for _ in range(100):
+            person_x, person_y = self._random_free_point(margin=0.35)
+            if self._point_free_person(person_x, person_y):
+                break  # someone standing in a target could never walk away
         self.person = MovingPerson(person_x, person_y, self.rng)
         self._choose_person_destination()
 
