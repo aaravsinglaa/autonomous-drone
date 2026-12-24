@@ -2,6 +2,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -26,7 +27,7 @@ class WallMatcherTest(unittest.TestCase):
                 matcher.correct(world.depth_picture(), world.pose)
                 off = np.array((0.15, -0.1, 3.0))
                 wrong = (1.0 + off[0], 1.0 + off[1], 1.2, heading + off[2])
-                for _ in range(8):
+                for _ in range(20):
                     fixed = matcher.correct(world.depth_picture(), wrong)
                 before.append(math.hypot(*off[:2]))
                 after.append(math.dist(fixed[:2], (1.0, 1.0)))
@@ -46,10 +47,19 @@ class WallMatcherTest(unittest.TestCase):
         world.walls, world.boxes, world.targets = [(-20.0, 3.0, 40.0, 0.1)], [], []
         world.pose = (4.0, 1.0, 1.2, 0)
         matcher.correct(world.depth_picture(), world.pose)
-        for _ in range(10):
+        for _ in range(40):  # 4 seconds of pictures
             x, y, _, _ = matcher.correct(world.depth_picture(), (4.2, 1.15, 1.2, 0))
         self.assertAlmostEqual(y, 1.0, delta=0.04)
         self.assertAlmostEqual(x, 4.2, delta=0.05)  # it can't know, so it leaves this alone
+
+    def test_one_bad_match_cannot_throw_it_off(self):
+        world, matcher = empty_world(3), WallMatcher()
+        world.pose = (1.0, 1.0, 1.2, 45)
+        matcher.correct(world.depth_picture(), world.pose)
+        with mock.patch.object(matcher, "_line_up", return_value=(np.array((0.5, 0, 12.0)), 0)):
+            x, _, _, heading = matcher.correct(world.depth_picture(), world.pose)
+        self.assertLess(x - 1.0, 0.06)
+        self.assertLess(heading - 45, 1.5)
 
     def test_nothing_to_go_on_changes_nothing(self):
         matcher, pose = WallMatcher(), (1.0, 2.0, 1.0, 30.0)
