@@ -108,6 +108,16 @@ python depth.py
 
 `mission.py` decides what to do with them: look around in steps, wait for three sightings that agree, move closer, and hover when it's as close as is safe. Distance from one camera is only an estimate.
 
+To see how good they really are, take photos with a tape measure, about 10 with the thing and 10 without, then mark both models:
+
+```
+python visioncheck.py --take "red backpack" --metres 2
+python visioncheck.py --empty "red backpack"
+python visioncheck.py --run
+```
+
+The photos stay on your Mac.
+
 ## 8. Find something and come back, in simulation
 
 ```
@@ -116,7 +126,14 @@ python thinker.py
 
 Type an order such as `find the red backpack then come back`, and it prints each decision with its reason. `python world.py` lets you fly the simulated room yourself, and `python occupancy.py` shows the map filling in.
 
-In 80 simulated rooms it had never seen, it found the target and came back in 75, with no crashes. It knows its exact position there, which a real drone does not.
+You can also say `go to the left door` or `the chair next to the bed`. If two things fit, it asks which one, and `no, the other one` works too.
+
+Results on simulated rooms it had never seen, with no crashes in any of these:
+
+| | Found it and came back |
+| --- | --- |
+| Exact position, perfect camera | 75 of 80 |
+| The position drifts, the camera makes mistakes and mixes things up | 21 of 22 |
 
 ## 9. See what it knows in 3D
 

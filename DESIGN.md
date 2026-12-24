@@ -17,7 +17,7 @@ camera picture
             +--> tracks.py     which object is which, and where is it heading?
             +--> occupancy.py  top-down map: free, blocked or unknown
                      |
-                 mission.py    what am I trying to do now?
+                 thinker.py    what am I trying to do now? (whichone.py: which door?)
                      |
                  planner.py    safest route there
                      |

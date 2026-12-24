@@ -196,3 +196,23 @@ Every number before this used the simulator's exact position and a detector that
 - Checked with 160,000 random readings: moving a stick or pressing stop always turned the autopilot off within the same reading, and nothing moved while it was unplugged.
 - `safety.py` limits every stick to 40%, so the controller's normal (50) and fast (70) settings are the same for now. That's a decision for after the first real flights.
 - Only tested with fake controllers so far.
+
+## 2026-12-24: Look-alikes, "which one?" and marking the real models
+
+Checked the next four agents' files (32 to 35).
+
+- **Look-alikes:** I made the pretend camera call the suitcase "red backpack" in half of its looks. The drone flew to the wrong thing in 3 of 30 rooms, and in 12 of 30 when it was 70% of looks. The brain now keeps count of what each thing gets called, and rules it out once it's too often something else.
+
+| How often the suitcase is misread | Went to the wrong thing before | After |
+| --- | --- | --- |
+| 50% | 3 of 30 | 0 of 30 |
+| 70% | 12 of 30 | 5 of 30 |
+
+- With camera mistakes and no look-alike, it still finds and returns in 29 of 30 new rooms.
+- That came from agent 32's idea (`surecheck.py`). Its own code gave up on a real backpack 29% of the time if the camera missed 1 look in 4, and its test never flew a mission, so I used the idea and not the file.
+- **Which one:** "the left door", "the chair next to the bed", "that one", "no, the other one". If two things fit, it asks. Agent 34's version got 24 of my 90 test orders wrong, and "not the red backpack" flew to the red backpack. `whichone.py` is rewritten and connected to the brain.
+- **Marking the real models:** `visioncheck.py` tests the finder and depth on photos I take and measure. Agent 35's version was 850 lines, ran the model 56 times per photo to choose a limit, and its own test ran for minutes. Rewritten in 250.
+- **Not used:** agent 33's `depthscale.py`, which works out the depth error from the floor. With the floor in clear view, only about half of its answers were within 5%, the worst was 39% off, and a low table always fooled it. Measuring the error once with a tape is simpler and better.
+- **Found on the way:** a person walking past could leave a wall on the map that isn't there. Once, it hovered 3 minutes because it saw no way home. It now looks around again.
+- **All of it together** (drift, camera mistakes, 50% look-alike): 21 of 22 rooms, no crashes. Before the look-alike work, drift with mistakes was 17 of 20.
+- Still all in simulation. The numbers for how often a camera mixes things up are guesses until `visioncheck.py` is run on real photos.
