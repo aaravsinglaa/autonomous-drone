@@ -69,6 +69,16 @@ Press T to take off, then use your voice, hand signals and face. A small map sho
 
 Check the decision logic with `python -m unittest discover tests`.
 
+## 5. Follow objects (webcam only for now)
+
+Download the YOLOX model once, then name any of the 80 COCO objects:
+
+```
+mkdir -p ~/models
+curl -L -o ~/models/yolox.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/object_detection_yolox/object_detection_yolox_2022nov.onnx
+python objects.py bottle
+```
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.

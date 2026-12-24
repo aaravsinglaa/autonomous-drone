@@ -119,3 +119,10 @@
 - Every step of the full test list worked live on the webcam.
 - A fist now has to be held for 5 seconds to land, with a countdown on screen, because closing a hand kept landing it. Saying "land" or pressing L is still instant.
 - **To fix before a real flight:** the follow and come back distances are set for sitting at a desk. By a rough estimate they'd bring the real drone to about 0.75 m and 0.5 m from the face, which is too close.
+
+## 2026-12-24: Object tracking and safety rules
+
+- Two more VS Code agents built `objects.py` (YOLOX, 80 kinds of object) and `safety.py` (battery, signal, height and speed limits).
+- Review found that the object tracker reported a ball, a bottle and a dog in a blank grey picture. The model's scores were already between 0 and 1, but the code squashed them a second time, so everything passed. All its tests passed too, because they used made-up scores. Fixed, and checked with the real model on real photos.
+- Safety gap fixed: changing direction kept moving the old way for two more steps, and it could keep climbing above 250 cm after a height jump. Both now stop at once.
+- Neither is connected to `pilot.py` yet.
