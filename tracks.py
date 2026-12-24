@@ -16,7 +16,7 @@ MATCH_SIGMAS = 3.5  # how surprising a position can be and still be the same thi
 MEASUREMENT_SPREAD = 0.15  # metres
 SPEED_CHANGE = 0.1  # how quickly things are expected to change speed
 TRACK_LIFETIME = 1.5
-UNPROVEN_LIFETIME = 1.0  # shorter, so false sightings rarely add up
+UNPROVEN_LOOKS = 4  # drop a new, unproven track after this many looks without seeing it
 
 
 def to_map(box, distance, pose):
@@ -66,6 +66,7 @@ class Track:
         self.number = self.id
         self.name = str(name)
         self.match_count = 0
+        self.missed = 0  # looks in a row without seeing it
         self.confirmed = False
         self.first_seen = float(now)
         self.last_seen = float(now)
@@ -255,9 +256,8 @@ class Tracker:
             for track in self.tracks:
                 if now >= track.last_seen - 1e-12:
                     age = now - track.last_seen
-                    limit = self.track_lifetime if track.confirmed else min(
-                        self.track_lifetime, UNPROVEN_LIFETIME)
-                    if math.isfinite(age) and age <= limit:
+                    unproven = not track.confirmed and track.missed >= UNPROVEN_LOOKS
+                    if math.isfinite(age) and age <= self.track_lifetime and not unproven:
                         kept.append(track)
             self.tracks = kept
 
@@ -330,12 +330,16 @@ class Tracker:
             ) @ track.covariance
 
             track.match_count += 1
+            track.missed = -1  # counted up to 0 below
             track.confirmed = track.match_count >= 3
             track.score = score
             if now is not None:
                 track.last_seen = now
             matched_track_indexes.add(track_index)
             matched_detection_indexes.add(detection_index)
+
+        for track in self.tracks:
+            track.missed += 1
 
         for detection_index, detection in enumerate(clean_detections):
             if detection_index in matched_detection_indexes:
