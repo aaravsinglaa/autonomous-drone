@@ -10,6 +10,8 @@ LANDED, HOVER, FOLLOW, COME_BACK, SPIN, LANDING, HAND_LANDING = (
 CLOSE_FACE = 0.28  # "come back" ends when the face is this wide in the picture
 LOST_SECONDS = 3.0  # give up and hover if the face is gone for this long
 SPIN_SECONDS = 4.0
+HOLD_SECONDS = {"land": 5.0}  # signs that must be held, so closing a hand won't land it
+SIGN_GAP = 0.5  # a sign may flicker off for this long and still count as held
 LAND_SECONDS = 5.0  # from the pretend drone's highest point
 
 
@@ -19,7 +21,9 @@ class Brain:
         self.since = 0.0
         self.after_spin = HOVER
         self.face_seen = 0.0
-        self.last_gesture = None
+        self.sign = None  # the sign being held
+        self.sign_since = self.sign_seen = 0.0
+        self.sign_used = False
         self.photo_wanted = False
 
     def _go(self, mode, now):
@@ -51,10 +55,26 @@ class Brain:
             self._go(name, now)
 
     def gesture(self, name, now):
-        """Act once when a sign appears, not on every frame it is held."""
-        if name is not None and name != self.last_gesture:
-            self.command(name, now)
-        self.last_gesture = name
+        """Act once per sign, however long it is held. Returns the sign if it acted."""
+        if name is None:
+            if now - self.sign_seen > SIGN_GAP:
+                self.sign = None
+            return None
+        if name != self.sign or now - self.sign_seen > SIGN_GAP:
+            self.sign, self.sign_since, self.sign_used = name, now, False
+        self.sign_seen = now
+        if self.sign_used or now - self.sign_since < HOLD_SECONDS.get(name, 0):
+            return None
+        self.sign_used = True
+        self.command(name, now)
+        return name
+
+    def hold_left(self, now):
+        """Seconds until a held sign acts, or 0 if none is waiting."""
+        waiting = self.sign in HOLD_SECONDS and not self.sign_used
+        if not waiting or self.mode in (LANDED, LANDING, HAND_LANDING):
+            return 0
+        return max(0, HOLD_SECONDS[self.sign] - (now - self.sign_since))
 
     def update(self, face, width, height, now):
         """Return the stick movements for this moment."""

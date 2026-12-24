@@ -172,9 +172,13 @@ def main():
                     voice = None
 
             sign = gestures.read_gesture(frame)
-            if sign is not None and sign != brain.last_gesture:
+            if brain.gesture(sign, now) is not None:
                 heard, heard_at = f'Saw "{sign}"', now
-            brain.gesture(sign, now)
+            hold_left = brain.hold_left(now)
+            if hold_left:
+                heard, heard_at = f"Hold fist to land: {math.ceil(hold_left)}", now
+            elif heard.startswith("Hold fist"):
+                heard = ""
 
             faces = find_faces(detector, frame)
             face = pick_face(faces)

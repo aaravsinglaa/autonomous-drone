@@ -71,6 +71,31 @@ class BrainTest(unittest.TestCase):
         self.brain.gesture("photo", 3)
         self.assertTrue(self.brain.take_photo())
 
+    def hold(self, name, start, end):
+        now, acted = start, 0
+        while now < end:
+            acted += self.brain.gesture(name, now) is not None
+            now += 0.05
+        return acted
+
+    def test_fist_must_be_held_to_land(self):
+        self.assertEqual(self.hold("land", 1, 5.5), 0)
+        self.assertEqual(self.brain.mode, b.HOVER)
+        self.hold(None, 5.5, 7)  # letting go starts the count again
+        self.assertEqual(self.hold("land", 7, 11), 0)
+        self.assertEqual(self.brain.mode, b.HOVER)
+        self.assertEqual(self.hold("land", 11, 13), 1)
+        self.assertEqual(self.brain.mode, b.LANDING)
+
+    def test_flicker_does_not_restart_the_hold(self):
+        self.hold("land", 1, 3)
+        self.hold(None, 3, 3.3)
+        self.assertEqual(self.hold("land", 3.3, 6.5), 1)
+
+    def test_saying_land_is_instant(self):
+        self.brain.command("land", 1)
+        self.assertEqual(self.brain.mode, b.LANDING)
+
 
 if __name__ == "__main__":
     unittest.main()

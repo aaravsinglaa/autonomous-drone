@@ -63,6 +63,8 @@ python voice.py
 python pilot.py
 ```
 
+A fist has to be held for 5 seconds to land.
+
 Press T to take off, then use your voice, hand signals and face. A small map shows where the drone would go. It never connects to the real drone.
 
 Check the decision logic with `python -m unittest discover tests`.

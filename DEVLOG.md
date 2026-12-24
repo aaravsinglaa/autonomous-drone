@@ -113,3 +113,9 @@
 - Safety rules: only the T key can take off, stop cancels everything except a landing, a lost face means hover, and a held sign counts once.
 - Live webcam results before this: all five hand signs and all four voice commands worked. "I'll follow up later" was ignored.
 - The voice commands obey anyone nearby, including a speaker.
+
+## 2026-12-24: First live pretend flight
+
+- Every step of the full test list worked live on the webcam.
+- A fist now has to be held for 5 seconds to land, with a countdown on screen, because closing a hand kept landing it. Saying "land" or pressing L is still instant.
+- **To fix before a real flight:** the follow and come back distances are set for sitting at a desk. By a rough estimate they'd bring the real drone to about 0.75 m and 0.5 m from the face, which is too close.
