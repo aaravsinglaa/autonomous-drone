@@ -27,6 +27,18 @@ camera picture
 
 Files marked here but missing from the repo are still being built.
 
+## Two ways to fly
+
+**The step by step pilot** is the diagram above. Every decision can be explained, so it comes first.
+
+**The learned pilot** is the main goal. One small neural network goes from what the drone sees to how it moves, inspired by how Tesla has described its end-to-end driving system. Tesla hasn't released that code, so this is our own much smaller version.
+
+- It learns by copying. In the simulated world, `planner.py` can use the perfect map to fly well. The network only sees what the camera would see, and learns to do the same.
+- It sees depth, not colour. Simulated colour pictures look nothing like a real room, but simulated depth is close to what `depth.py` gives.
+- It also predicts its path, the space around it and its crash risk, so a person can see why it moved.
+- `safety.py` still has the last word.
+- Both pilots fly the same unseen rooms, and the results are written down, even if the learned one loses.
+
 ## Shared rules
 
 Every file uses these, so the parts fit together.
