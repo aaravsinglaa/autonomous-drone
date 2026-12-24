@@ -292,7 +292,7 @@ class World:
         ys, xs = np.mgrid[0:rows, 0:cols]
         xs, ys = (xs + 0.5) * cell, (ys + 0.5) * cell
         room = np.ones((rows, cols), dtype=bool)
-        for x0, y0, x1, y1 in self._xy_obstacles():
+        for x0, y0, x1, y1 in self._xy_obstacles(include_targets=True):
             gap = np.hypot(xs - np.clip(xs, x0, x1), ys - np.clip(ys, y0, y1))
             room &= gap >= ROUTE_WIDTH / 2
         _, areas = cv2.connectedComponents(room.astype(np.uint8), connectivity=4)

@@ -147,6 +147,17 @@ class OccupancyTest(unittest.TestCase):
             occupancy.add_depth(np.full((720, 960), 1.5, np.float32), (0, 0, 1.2, 0), now)
         self.assertEqual(occupancy.cells[75, 60], 100)
 
+    def test_someone_walking_past_leaves_no_walls(self):
+        empty = np.full((720, 960), 4.0, dtype=np.float32)
+        for hidden in (True, False):
+            occupancy = OccupancyMap()
+            for step in range(40):
+                depth, box = empty.copy(), (100 + step * 18, 100, 120, 600)
+                depth[100:700, box[0]:box[0] + 120] = 2.0
+                occupancy.add_depth(depth, (0, 0, 1.2, 0), step, [box] if hidden else [])
+            ghosts = (occupancy.cells[75:84] == 100).sum()
+            self.assertEqual(ghosts == 0, hidden)
+
     def test_frontiers_are_free_cells(self):
         occupancy = OccupancyMap()
         for now in range(4):

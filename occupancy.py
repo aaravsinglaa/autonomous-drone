@@ -37,7 +37,7 @@ class OccupancyMap:
         self._hit_log = 0.9
         self._free_threshold = -0.75
         self._blocked_threshold = 1.0  # two sightings make a wall, one miss doesn't undo it
-        self._most_blocked = 4.0
+        self._most_blocked = 2.5
         # Smaller, so something new in a free space shows up after a few looks.
         self._most_free = -2.0
         self._last_forget = None
@@ -69,8 +69,11 @@ class OccupancyMap:
             where=self._log_odds >= self._blocked_threshold,
         )
 
-    def add_depth(self, depth_map, pose, now):
+    def add_depth(self, depth_map, pose, now, moving=()):
         """Update by rays.
+
+        moving is a list of boxes (x, y, width, height) around people and animals.
+        They are left out, or someone walking past leaves a trail of walls behind.
 
         Log-odds are a running signed likelihood: negative for free, positive
         for blocked, and zero for unknown. Interview summary: they let many
@@ -92,6 +95,12 @@ class OccupancyMap:
         if height < 1 or width < 1:
             return
         focal = FOCAL_LENGTH * width / 960.0
+        if len(moving):
+            depth = np.array(depth, dtype=np.float32)
+            for left, top, box_width, box_height in moving:
+                edge = 0.15 * box_width  # boxes are rarely exact
+                depth[max(0, int(top)):max(0, int(top + box_height)),
+                      max(0, int(left - edge)):max(0, int(left + box_width + edge))] = np.nan
 
         # Keep only points close to the drone's own height. How many rows that is
         # depends on the distance: near things fill much more of the picture.
