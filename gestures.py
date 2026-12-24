@@ -16,7 +16,18 @@ MODEL_URL = (
 )
 MODEL_PATH = os.path.expanduser("~/.cache/gestures/hand_landmarker.task")
 
+# Which of the 21 hand points are joined by a line.
+BONES = (
+    (0, 1), (1, 2), (2, 3), (3, 4),  # thumb
+    (0, 5), (5, 6), (6, 7), (7, 8),  # index finger
+    (9, 10), (10, 11), (11, 12),  # middle finger
+    (13, 14), (14, 15), (15, 16),  # ring finger
+    (0, 17), (17, 18), (18, 19), (19, 20),  # little finger
+    (5, 9), (9, 13), (13, 17),  # knuckles
+)
+
 _task_landmarker = None
+_last_landmarks = None  # hand points from the latest frame, for drawing
 _candidate = None
 _candidate_count = 0
 
@@ -224,7 +235,8 @@ def read_gesture(frame):
 
     Held signs need 10 matching frames in a row. "spin" needs a big circle.
     """
-    global _candidate, _candidate_count
+    global _candidate, _candidate_count, _last_landmarks
+    _last_landmarks = None
 
     if frame is None or getattr(frame, "size", 0) == 0:
         _candidate = None
@@ -238,7 +250,7 @@ def read_gesture(frame):
     now = time.monotonic()
     detected = None
     if result.hand_landmarks:
-        landmarks = result.hand_landmarks[0]
+        landmarks = _last_landmarks = result.hand_landmarks[0]
         aspect = frame.shape[1] / frame.shape[0]
         detected = _classify_hand(landmarks, result.hand_world_landmarks[0], aspect)
         _motion.add(now, landmarks, aspect)
@@ -257,6 +269,21 @@ def read_gesture(frame):
     if detected != "stop" and _motion.spinning(now):
         return "spin"
     return None
+
+
+def draw_hand(frame):
+    """Draw the 21 points found in the last frame, joined into a skeleton."""
+    if _last_landmarks is None:
+        return
+    height, width = frame.shape[:2]
+    points = [(int(p.x * width), int(p.y * height)) for p in _last_landmarks]
+    scale = max(1, height // 360)
+    for start, end in BONES:
+        cv2.line(frame, points[start], points[end], (255, 255, 255), scale, cv2.LINE_AA)
+    for number, point in enumerate(points):
+        is_fingertip = number in (4, 8, 12, 16, 20)
+        color = (0, 140, 255) if is_fingertip else (0, 220, 0)
+        cv2.circle(frame, point, 3 * scale, color, -1, cv2.LINE_AA)
 
 
 def save_samples(capture, seconds=4, count=20):
@@ -296,6 +323,7 @@ def main():
                 return 1
 
             gesture = read_gesture(frame)
+            draw_hand(frame)
             display = "Gesture: " + gesture if gesture is not None else "Gesture: --"
             cv2.putText(
                 frame,
