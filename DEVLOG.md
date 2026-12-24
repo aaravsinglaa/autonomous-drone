@@ -62,3 +62,11 @@
 
 - The Mac's link to the drone looks fine: -28 dBm signal, 65 Mbps, channel 8. About 24 other networks overlap that channel. Next video test is somewhere with few networks.
 - Started `face_tracker.py` on the Mac's webcam while the drone's video is unreliable. It finds faces with YuNet, a small pretrained model (MIT license, from OpenCV's model zoo).
+
+## 2026-12-24: Follow me, on the webcam
+
+- The tracker now picks the biggest face as the one to follow.
+- `follow.py` turns that face's position into drone movements: turn to centre it, climb or sink to level it, and move forward or back to keep a set distance. No face means hover.
+- The movement shows on the webcam picture. Nothing is sent to the drone yet.
+
+**Next:** hand signals, then try it on the drone once its video works.
