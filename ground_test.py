@@ -8,10 +8,35 @@ import subprocess
 import sys
 import time
 
+import numpy as np
 from djitellopy import Tello
 from PIL import Image
 
 PHOTO = "test_photo.png"
+CAMERA_SECONDS = 8
+
+
+def green_share(frame):
+    """Part of the picture that never arrived. Missing video decodes as flat green."""
+    r, g, b = (frame[::4, ::4, i].astype(int) for i in range(3))
+    return float(((r < 8) & (abs(g - 135) < 8) & (b < 8)).mean())
+
+
+def watch_camera(reader, seconds):
+    """Watch the video for a while. Returns the latest best frame, clean and total counts."""
+    best, best_green, clean, total, last = None, 2, 0, 0, None
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        frame = reader.frame
+        if frame is not last:
+            last = frame
+            total += 1
+            green = green_share(frame)
+            clean += green < 0.002
+            if green <= best_green or green < 0.002:
+                best, best_green = frame, green
+        time.sleep(0.01)
+    return best, clean, total
 
 
 def main():
@@ -33,7 +58,7 @@ def main():
     if battery < 30:
         print("   Charge it before flying.")
 
-    print("3. Starting the camera (can take about 10 seconds)...")
+    print("3. Starting the camera (takes about 15 seconds)...")
     try:
         tello.streamon()
         reader = tello.get_frame_read()
@@ -41,10 +66,10 @@ def main():
         deadline = time.time() + 10
         while reader.frame.shape[:2] == (300, 400) and time.time() < deadline:
             time.sleep(0.1)
-        time.sleep(1.5)  # let the exposure settle
-        frame = reader.frame
-        if frame.shape[:2] == (300, 400):
+        if reader.frame.shape[:2] == (300, 400):
             raise RuntimeError("the drone connected but sent no video")
+        print(f"   Video started. Watching it for {CAMERA_SECONDS} seconds...")
+        frame, clean, total = watch_camera(reader, CAMERA_SECONDS)
     except Exception as error:
         print(f"   FAILED: {error}")
         print("   Allow Python if macOS asks about incoming connections (or check")
@@ -54,6 +79,9 @@ def main():
 
     Image.fromarray(frame).save(PHOTO)
     print(f"   OK: {frame.shape[1]}x{frame.shape[0]} video, saved {PHOTO}")
+    print(f"   {clean} of {total} frames had no missing areas ({100 * clean // total}%)")
+    if clean < total * 0.9:
+        print("   Some video is getting lost. Move closer to the drone and retry.")
     if frame.mean() < 10:
         print("   The picture is almost black. Uncover the lens, add light, retry.")
     if sys.platform == "darwin":

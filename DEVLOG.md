@@ -22,3 +22,12 @@
 
 - Switched from `pygame` to `pygame-ce`, because `pygame` has no ready-made build for Python 3.14.
 - Reran the simulated flight and ground test on Python 3.14. Both passed.
+
+## 2026-12-24: First ground test on the real drone
+
+- Connection worked, battery 51%, temperature 78 C, 960x720 video.
+- The photo showed a real picture at the top, but about 65% of it was flat green, which means video data was missing. It was taken 1.5 seconds after the video started.
+- The library logged one "can't decode byte 0xcc" error. The drone's first reply wasn't text, and the retry worked.
+- `ground_test.py` now watches the video for 8 seconds, saves the latest frame without green areas, and reports how many frames had them. It doesn't detect smeared frames, so the photo still needs a look.
+
+**Next:** rerun it to see if the green was only at the start.
