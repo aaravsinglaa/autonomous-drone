@@ -242,4 +242,19 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 
 - No crashes in any of them. So the positions are better, but the drone doesn't find things more often.
 - Rooms 9000 to 9023 were flown before the simulator fix.
-- **Still open:** it waits for ever if someone stands still right next to it.
+- **Still open:** it waits for ever if someone stands still right next to it. (Fixed below.)
+
+## 2026-12-24: Going around someone who stands still
+
+- The drone waited for anyone within 1 m, with no end. If they walked up and stayed, it hovered until its time ran out.
+- Now, if they haven't moved more than half a metre in 5 seconds, it carries on and `planner.py` finds a way around them. If they move, it waits again. When following someone, it always waits.
+- The route planner in `practise()` now also keeps away from people the camera isn't sure about yet.
+
+| Someone walks up and stands still, 16 rooms | Before | After |
+| --- | --- | --- |
+| Stuck waiting | 10 | 0 |
+| Found the backpack and came back | 6 | 10 |
+
+- While moving, it never came closer than 0.59 m to the middle of a person, in 96 flights. The old code's closest was 0.60 m. No crashes.
+- In 80 normal missions, 71 worked against 74 before. 7 rooms only worked with the old code and 4 only with the new, so that's probably chance, but I can't rule out a small cost.
+- **Found on the way:** three of the failed rooms had nothing to do with people. In two, the drone's own position jumped by 1.5 to 2.5 m, so `scanmatch.py` needs a look. In the third it saw no way home for 3 minutes.
