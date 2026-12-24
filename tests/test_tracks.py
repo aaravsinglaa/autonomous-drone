@@ -10,6 +10,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import tracks
 
+HALF = 10 * 10.0 / tracks.FOCAL_LENGTH  # half of a 20 pixel wide box, 10 m away
+
 
 class MapTest(unittest.TestCase):
     def test_left_right_and_centre_at_heading_zero(self):
@@ -18,7 +20,7 @@ class MapTest(unittest.TestCase):
         left = tracks.to_map((310, 360, 20, 40), 10.0, pose)
         right = tracks.to_map((630, 360, 20, 40), 10.0, pose)
         self.assertAlmostEqual(centre[0], 10.0, delta=1e-6)
-        self.assertAlmostEqual(centre[1], 30.0, delta=1e-6)
+        self.assertAlmostEqual(centre[1], 30.0 + HALF, delta=1e-6)
         self.assertLess(left[0], 10.0)
         self.assertGreater(right[0], 10.0)
 
@@ -27,10 +29,39 @@ class MapTest(unittest.TestCase):
         centre = tracks.to_map((470, 360, 20, 40), 10.0, pose)
         left = tracks.to_map((310, 360, 20, 40), 10.0, pose)
         right = tracks.to_map((630, 360, 20, 40), 10.0, pose)
-        self.assertAlmostEqual(centre[0], 20.0, delta=1e-6)
+        self.assertAlmostEqual(centre[0], 20.0 + HALF, delta=1e-6)
         self.assertAlmostEqual(centre[1], 20.0, delta=1e-6)
         self.assertGreater(left[1], 20.0)
         self.assertLess(right[1], 20.0)
+
+    def test_a_person_is_placed_at_their_middle(self):
+        from world import World
+        errors = []
+        for seed in range(6):
+            world = World(seed)
+            person = world.person
+            for heading in range(0, 360, 15):
+                away = np.radians(heading)
+                x, y = person.x - 2 * np.sin(away), person.y - 2 * np.cos(away)
+                if not world._point_free(x, y):
+                    continue
+                world.pose = (x, y, 1.2, float(heading))
+                depth = world.depth_picture()
+                for name, box, _ in world.sightings():
+                    if name == "person":
+                        left, top, width, height = box
+                        patch = depth[top + height // 4:top + 3 * height // 4,
+                                      left + width // 3:left + 2 * width // 3]
+                        place = tracks.to_map(box, float(np.nanmedian(patch)), world.pose, name)
+                        errors.append(np.hypot(place[0] - person.x, place[1] - person.y))
+        self.assertGreater(len(errors), 20)
+        self.assertLess(np.median(errors), 0.1)
+
+    def test_flat_or_cut_off_things_stay_at_their_front(self):
+        pose = (0.0, 0.0, 1.0, 0.0)
+        self.assertAlmostEqual(tracks.to_map((380, 100, 200, 500), 3.0, pose, "white door")[1], 3.0)
+        self.assertAlmostEqual(tracks.to_map((0, 100, 200, 500), 3.0, pose, "person")[1], 3.0)
+        self.assertAlmostEqual(tracks.to_map((380, 100, 200, 500), 3.0, pose, "sofa")[1], 3.3)
 
 
 class TrackerTest(unittest.TestCase):
