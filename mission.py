@@ -208,6 +208,7 @@ class FindMission:
                 isinstance(obstacle_metres, (int, float))
                 and not isinstance(obstacle_metres, bool)
                 and math.isfinite(obstacle_metres)
+                and obstacle_metres > 0
             )
             blocked = known and obstacle_metres < SAFE_METRES
             if not blocked:

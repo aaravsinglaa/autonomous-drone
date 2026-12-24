@@ -59,7 +59,7 @@ class Remote:
             return
         if self.signal_lost():
             self.say("No signal from the drone, so not taking off")
-        elif self.battery() < MIN_TAKEOFF_BATTERY:
+        elif not self.battery() >= MIN_TAKEOFF_BATTERY:  # also refuses a broken reading
             self.say(f"Battery {self.battery()}% is too low to take off")
         else:
             self.say("Taking off")
@@ -129,7 +129,8 @@ class Remote:
                 self.send("land")
         elif self.mode == "flying":
             # Sent constantly: also stops the drone's 15 second auto-landing.
-            self.send("rc {} {} {} {}".format(*sticks))
+            # Without readings, hover instead of flying on blind.
+            self.send("rc {} {} {} {}".format(*((0, 0, 0, 0) if self.signal_lost() else sticks)))
         else:
             self.send("rc 0 0 0 0")
 
