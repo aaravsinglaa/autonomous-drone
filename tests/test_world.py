@@ -132,6 +132,11 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(depth.shape, (720, 960))
         self.assertLess(elapsed, 0.030)
 
+    def test_the_person_never_starts_inside_something(self):
+        for seed in range(200):
+            room = World(seed)
+            self.assertTrue(room._point_free_person(room.person.x, room.person.y), seed)
+
 
 if __name__ == "__main__":
     unittest.main()
