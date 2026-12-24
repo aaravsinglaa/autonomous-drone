@@ -1,4 +1,4 @@
-# Tello Remote
+# Autonomous Drone
 
 Fly a Ryze Tello drone from a computer, using Python. The goal is to grow this from a keyboard remote into a drone that uses computer vision and AI.
 
