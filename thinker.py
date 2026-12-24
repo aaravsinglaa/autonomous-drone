@@ -525,6 +525,13 @@ class Thinker:
             if here and math.dist(here, self.home) < THERE:
                 return self._finish(now, self._result if "Battery" in self._result
                                     else "I'm back.")
+            if self._looking is None and self._stuck(here, now):
+                self._looking = (now, None, 0.0)
+            if self._looking and not self._looked_enough(scene, now):
+                # Someone walking past can leave a wall on the map that isn't really there.
+                return self._say(LOOK_AROUND, None, "I can't find a way back, so I'm looking "
+                                 "again.", 0.5, now)
+            self._looking = None
             return self._say(RETURN, self.home, "Coming back.", 0.9, now)
 
         if now - self._started > SEARCH_SECONDS:
@@ -557,7 +564,7 @@ class Thinker:
         if here is None:
             return False
         last = self.last_decision
-        moving = last is not None and last.action in (GO_TO, EXPLORE)
+        moving = last is not None and last.action in (GO_TO, EXPLORE, RETURN)
         if (not moving or self._still_since is None
                 or math.dist(here, self._still_since[0]) > SAME_PLACE):
             self._still_since = (here, now)

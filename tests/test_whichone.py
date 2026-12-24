@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
-from thinker import ASK, EXPLORE, GO_TO, HOVER, Thinker
+from thinker import ASK, EXPLORE, GO_TO, HOVER, LOOK_AROUND, RETURN, Thinker
 from whichone import NOT_SEEN, PICKED, UNCLEAR, WhichOne
 
 
@@ -118,6 +118,13 @@ class ThinkerTest(unittest.TestCase):
         thinker.update(self.scene(71.1), 71.1)
         thinker.give_order("stop", 72)
         self.assertEqual(thinker.update(self.scene(72.1), 72.1).action, HOVER)
+
+    def test_it_looks_again_when_there_is_no_way_home(self):
+        thinker = Thinker(home=(4, 4))
+        thinker.give_order("come back", 0)
+        actions = [thinker.update(self.scene(now, []), now).action for now in range(12)]
+        self.assertEqual(actions[0], RETURN)
+        self.assertIn(LOOK_AROUND, actions)
 
     def test_a_look_alike_is_ruled_out(self):
         """The camera calls one suitcase "red backpack" two times in three."""
