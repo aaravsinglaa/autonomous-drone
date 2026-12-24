@@ -35,6 +35,14 @@ python live_video.py
 
 It only shows video and can't fly the drone. The top line says how much of the video is arriving. Press Q to stop.
 
+If the video is bad, this runs a set of tests to find out why, still on the ground. Turn the drone off and on first:
+
+```
+python video_tests.py
+```
+
+It takes about 3 minutes and saves the results to `video_tests.json`.
+
 ## 2. Keyboard remote
 
 Fly in an open, well-lit room, away from people and pets.

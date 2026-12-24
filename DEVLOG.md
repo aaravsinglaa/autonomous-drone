@@ -250,3 +250,10 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 - **`live_video.py`** shows the camera live. It can only ask for video and the battery level, never take off or move. It shows how much is arriving and marks an old picture, so lost video isn't mistaken for a broken window.
 - Tested with a recording from the real drone, played at its real speed: 6 pictures in 12 seconds, with only the top strip clear. Not yet run with the real drone or on the Mac.
 - **Red light:** it flashes green during a check and red between checks, so it seems to mean nothing is controlling the drone. The manual gives fast yellow for that and red for low battery, so this isn't confirmed.
+
+## 2026-12-24: One test for where the video gets lost
+
+- **`live_video.py` ran on the real drone:** 8 to 9% arriving, 24 to 31 KB/s, smeared and 1 to 2 seconds behind.
+- Aarav pinged the drone 100 times and lost none. Pings are tiny, and tiny video packets get through too, so that doesn't clear the link for big ones.
+- **`video_tests.py`** checks the ideas left in one run: 480p, 15 FPS and 1 Mbps; the phone app's own way of asking for low quality, for firmware that refuses those; big pings against small ones; whether the Mac drops data before our code sees it; and AirDrop's radio link.
+- Only run against a pretend drone so far. The app's messages follow the TelloPy and Gobot projects, not anything official.

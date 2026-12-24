@@ -4,6 +4,7 @@ __pycache__/
 test_photo.png
 tello_*.png
 raw_video.h264
+video_tests.json
 gesture_samples/
 photos/
 flights/
