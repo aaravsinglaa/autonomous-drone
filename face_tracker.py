@@ -1,0 +1,63 @@
+"""Finds faces with the webcam. The same code will later read the drone's camera.
+
+Run:  python face_tracker.py     (press Q in the video window to quit)
+"""
+import sys
+from pathlib import Path
+
+import cv2
+
+CAMERA = 0  # try 1 if the wrong camera opens, for example an iPhone
+MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"
+GRAY, GREEN = (160, 160, 160), (0, 220, 0)
+
+
+def pick_face(faces):
+    """Choose the one face to follow.
+
+    faces is a list of (x, y, width, height). Return one of them, or None.
+    """
+    # TODO: return the biggest face, since that person is closest.
+    return None
+
+
+def find_faces(detector, frame):
+    height, width = frame.shape[:2]
+    detector.setInputSize((width, height))
+    _, found = detector.detect(frame)
+    if found is None:
+        return []
+    return [tuple(int(value) for value in face[:4]) for face in found]
+
+
+def draw(frame, faces, target):
+    for face in faces:
+        x, y, width, height = face
+        color = GREEN if face == target else GRAY
+        cv2.rectangle(frame, (x, y), (x + width, y + height), color, 3)
+
+
+def main():
+    detector = cv2.FaceDetectorYN.create(str(MODEL), "", (640, 480), score_threshold=0.8)
+    camera = cv2.VideoCapture(CAMERA)
+    if not camera.isOpened():
+        print("Could not open the camera. Allow Terminal in System Settings >")
+        print("Privacy & Security > Camera, then restart Terminal.")
+        return 1
+    while True:
+        ok, frame = camera.read()
+        if not ok:
+            print("The camera stopped sending pictures.")
+            break
+        faces = find_faces(detector, frame)
+        draw(frame, faces, pick_face(faces))
+        cv2.imshow("Face tracker", frame)
+        if cv2.waitKey(1) & 0xFF == ord("q"):
+            break
+    camera.release()
+    cv2.destroyAllWindows()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

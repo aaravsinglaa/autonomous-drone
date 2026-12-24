@@ -57,3 +57,8 @@
 - After a restart, the drone flashed its normal yellow, not red.
 
 **Next:** check the Mac's link speed and how busy the channel is, then test away from the home router.
+
+## 2026-12-24: Crowded Wi-Fi, and starting on computer vision
+
+- The Mac's link to the drone looks fine: -28 dBm signal, 65 Mbps, channel 8. About 24 other networks overlap that channel. Next video test is somewhere with few networks.
+- Started `face_tracker.py` on the Mac's webcam while the drone's video is unreliable. It finds faces with YuNet, a small pretrained model (MIT license, from OpenCV's model zoo).
