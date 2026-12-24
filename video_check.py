@@ -1,6 +1,4 @@
-"""Counts the raw video data arriving from the drone, without decoding it.
-
-Shows whether the drone stops sending video or the Mac fails to read it.
+"""Measures how much of the drone's video reaches this Mac, without decoding it.
 Never takes off. Join the TELLO Wi-Fi first, then run:  python video_check.py
 """
 import socket
@@ -11,6 +9,21 @@ DRONE = ("192.168.10.1", 8889)
 VIDEO_PORT = 11111
 SECONDS = 12
 RAW_VIDEO = "raw_video.h264"
+FRAMES_PER_SECOND = 30  # what the Tello normally sends
+
+
+def count_frames(video):
+    """Count (all frames, keyframes) whose beginning is present in raw H.264 video."""
+    frames = keyframes = 0
+    position = video.find(b"\x00\x00\x01")
+    while position != -1 and position + 4 < len(video):
+        kind = video[position + 3] & 0x1F
+        starts_picture = video[position + 4] & 0x80  # first piece of a new picture
+        if kind in (1, 5) and starts_picture:
+            frames += 1
+            keyframes += kind == 5
+        position = video.find(b"\x00\x00\x01", position + 3)
+    return frames, keyframes
 
 
 def ask(control, command, tries=3, wait=3):
@@ -71,13 +84,21 @@ def main():
     print(f"battery?  {ask(control, 'battery?', tries=1)}")
     print(f"streamoff {ask(control, 'streamoff', tries=1)}")
 
-    busy = sum(count > 20 for count in packets)
-    if busy >= SECONDS - 2:
-        print("RESULT: video arrives steadily, so the problem is in decoding it.")
-    elif sum(packets) == 0:
+    if sum(packets) == 0:
         print("RESULT: no video arrived at all.")
+        return 0
+    with open(RAW_VIDEO, "rb") as raw:
+        frames, keyframes = count_frames(raw.read())
+    expected = SECONDS * FRAMES_PER_SECOND
+    share = min(100, 100 * frames // expected)
+    print(f"Frames that arrived: {frames} of about {expected} ({share}%), {keyframes} keyframes")
+    # A full picture needs a keyframe. The frames in between only hold changes.
+    if share >= 90 and keyframes:
+        print("RESULT: good, nearly all of the video is arriving.")
+    elif keyframes:
+        print("RESULT: some video is being lost over Wi-Fi.")
     else:
-        print("RESULT: video starts but stops or drops out.")
+        print("RESULT: most of the video is being lost over Wi-Fi.")
     return 0
 
 

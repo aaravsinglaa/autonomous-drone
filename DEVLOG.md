@@ -41,3 +41,11 @@
 - Added `video_check.py`, which counts raw video data without decoding it.
 
 **Next:** charge fully, then run `video_check.py`. No flying until the video is steady.
+
+## 2026-12-24: Most of the video is lost over Wi-Fi
+
+- With a fresh battery (78%), video data arrived in all 12 seconds, but very little of it. The raw recording holds the start of only about 6% of the expected frames, and no keyframes, so no full picture can be built.
+- `video_check.py` first called this "steady", which was wrong: it only counted packets. It now counts the frames that arrive.
+- The drone reported a strong signal (90), so distance isn't the likely cause. Suspects: interference from nearby hotspot, Bluetooth or AirDrop radios, or the drone's own Wi-Fi.
+
+**Next:** turn the nearby radios off and run it again.
