@@ -134,3 +134,13 @@
 - Log fixes: the map stretched to fill its box, so a round flight looked like an oval. It now uses one scale, with a 1 m marker. Broken numbers in a damaged file crashed it and are now skipped.
 - The blur was checked on a real photo with an older copy of the same kind of model, not the exact one it downloads. It still needs a live try.
 - Next: search for anything described in words, and judge distance from one camera.
+
+## 2026-12-24: Find it missions and depth
+
+- Three VS Code agents built `finder.py` (finds anything described in words), `depth.py` (distance from one camera) and `mission.py` (search, confirm, approach). A fourth wrote tests for `pilot.py`.
+- **Mission:** its tests passed, but it reached the target in 0 of 200 simulated searches. One missing distance ended the mission for good, it aimed to stop before the point it counted as arrived, and one picture seen three times counted as three sightings. Now 200 of 200 arrive, and 200 of 200 empty rooms with occasional false sightings end in "not found".
+- That simulation is a simple one: a single object, no walls, and a made-up detector. It tests the logic, not the AI.
+- **Depth:** it missed a thin pole 0.6 m ahead, called a zone clear when 99.9% of it was unknown, and hid the error when its model was missing. All fixed.
+- **Finder:** boxes drawn on the video could get into the picture the model was looking at, and an answer about the last search could count for the next one. Both fixed. Box positions are right on wide, square-ish and tall pictures.
+- **Pilot:** the new tests found that the microphone stayed open if voice crashed. Fixed.
+- **Not tested here:** the real finder and depth models, for accuracy or speed. If one look takes much over half a second, distances count as unknown and the drone won't move forward.

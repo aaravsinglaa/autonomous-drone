@@ -90,6 +90,24 @@ python flight_log.py flights/FILE.csv
 
 The first blurs everything behind you on the webcam. The second turns a recorded flight into a picture with its path, height, time and distance. Neither is connected to `pilot.py` yet.
 
+## 7. Find anything you describe, and judge distance
+
+Both use AI models that run on the Mac. Download them once, then they work without internet:
+
+```
+python finder.py --download
+python depth.py --download
+```
+
+Then try them on the webcam:
+
+```
+python finder.py "red backpack"
+python depth.py
+```
+
+`mission.py` decides what to do with them: look around in steps, wait for three sightings that agree, move closer, and hover when it's as close as is safe. Distance from one camera is only an estimate.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.
