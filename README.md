@@ -57,13 +57,24 @@ python voice.py
 - **Hand signals:** palm to the camera to stop, thumbs up for a photo, fist to land, flat hand to land on your hand, move your hand in a big circle to spin.
 - **Voice:** "follow me", "come back", "stop", "land". It works offline, but needs the [small Vosk model](https://alphacephei.com/vosk/models) unzipped into `~/models`.
 
+## 4. Everything together, with a pretend drone
+
+```
+python pilot.py
+```
+
+Press T to take off, then use your voice, hand signals and face. A small map shows where the drone would go. It never connects to the real drone.
+
+Check the decision logic with `python -m unittest discover tests`.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.
 
 - [x] Ground test
 - [x] Keyboard remote with live video
-- [ ] Detect and follow objects with the camera
+- [x] Follow a face, hand signals and voice (webcam)
+- [ ] Connect them to the real drone
 - [ ] Autonomous flight
 
 Built with [DJITelloPy](https://github.com/damiafuentes/DJITelloPy).

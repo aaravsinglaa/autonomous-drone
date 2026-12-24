@@ -105,3 +105,11 @@
 - "Land on hand" stopped working live. The new thumb check was too strict, because it was tuned on one photo. It now adds up thumb and middle finger reach, and allows more tilt.
 - Spin was too easy to set off with a finger. It now follows the knuckle, so the whole hand has to move in a big circle.
 - Pressing C in the camera window saves 20 photos of a sign to `gesture_samples/` (kept off GitHub), to tune the rules on more real examples.
+
+## 2026-12-24: Everything in one program
+
+- `pilot.py` combines face following, hand signals and voice, and shows a pretend drone on a small map.
+- `brain.py` makes the decisions and has its own tests, separate from the camera and microphone.
+- Safety rules: only the T key can take off, stop cancels everything except a landing, a lost face means hover, and a held sign counts once.
+- Live webcam results before this: all five hand signs and all four voice commands worked. "I'll follow up later" was ignored.
+- The voice commands obey anyone nearby, including a speaker.
