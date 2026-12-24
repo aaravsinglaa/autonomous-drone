@@ -1,6 +1,8 @@
 # Autonomous Drone
 
-Fly a Ryze Tello drone from a computer, using Python. The goal is to grow this from a keyboard remote into a drone that uses computer vision and AI.
+The Tello app connected to my drone but the camera feed stayed black on my phone, so I'm writing my own controls for it in Python.
+
+The first version is a keyboard remote for my Mac, with the camera feed in a window. Next I want it to recognise objects and follow them, and eventually fly itself.
 
 ## Setup (on your normal Wi-Fi)
 
@@ -46,9 +48,11 @@ Let go of the keys to hover. Closing the window lands the drone.
 
 ## Roadmap
 
+Everything so far has been tested on a simulated drone. Real flights are next.
+
 - [x] Ground test
 - [x] Keyboard remote with live video
-- [ ] Computer vision: detect and follow objects
-- [ ] AI: let the drone make its own flight decisions
+- [ ] Detect and follow objects with the camera
+- [ ] Autonomous flight
 
 Built with [DJITelloPy](https://github.com/damiafuentes/DJITelloPy).
