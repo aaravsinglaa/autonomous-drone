@@ -4,6 +4,8 @@ The Tello app connected to my drone but the camera feed stayed black on my phone
 
 The first version is a keyboard remote for my Mac, with the camera feed in a window. Next I want it to recognise objects and follow them, and eventually fly itself.
 
+The plan for flying itself is in [DESIGN.md](DESIGN.md).
+
 ## Setup (on your normal Wi-Fi)
 
 Use Python 3.12 to 3.14, in the Mac's own Terminal app.

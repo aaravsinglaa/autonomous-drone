@@ -1,0 +1,57 @@
+# Design
+
+The goal is a drone that can be told "find the red backpack", then look around, build a map, plan a safe route and go to it by itself. A self-driving car has to solve the same four problems: see, understand, plan, control. This is a small version of that, with one camera on a Tello.
+
+It all runs against a simulated world first. The real drone comes last.
+
+## How the parts connect
+
+```
+camera picture
+   |
+   +--> finder.py      where is the thing I asked for?
+   +--> objects.py     what everyday objects can I see?
+   +--> depth.py       how far away is everything?
+            |
+            +--> tracks.py     which object is which, and where is it heading?
+            +--> occupancy.py  top-down map: free, blocked or unknown
+                     |
+                 mission.py    what am I trying to do now?
+                     |
+                 planner.py    safest route there
+                     |
+                 safety.py     final limits, nothing gets past this
+                     |
+                 drone (world.py simulates it)
+```
+
+Files marked here but missing from the repo are still being built.
+
+## Shared rules
+
+Every file uses these, so the parts fit together.
+
+- **Distances** are in metres, **angles** in degrees, **time** in seconds. The time is always passed in as `now`. Logic never reads the clock itself.
+- **Map:** `x` is right (east), `y` is up the map (north). Heading 0 points along +y and grows clockwise, so heading 90 points along +x.
+- **Pose** is a plain tuple: `(x, y, height, heading)`.
+- **Sticks** come from `follow.py`: `Sticks(sideways, forward, climb, turn)`, from -100 to 100. Positive means right, forward, up and turn right. All zero means hover.
+- **Speed:** full stick is taken as 1 metre per second, or 90 degrees per second for turning. The real drone will differ.
+- **Pictures** are OpenCV BGR arrays. Boxes are `(x, y, width, height)` in pixels from the top left.
+- **Camera:** 960x720, 70 degrees wide, level, facing forward. That makes the focal length about 686 pixels. A point `right` metres to the side and `ahead` metres in front appears at column `480 + 686 * right / ahead`.
+- **Depth maps** are float arrays the same size as the picture, holding metres straight ahead (not along the ray). `nan` means unknown.
+- **Map grid:** a 2D `int8` array called `cells`, where `cells[row, column]` is -1 for unknown, 0 for free and 100 for blocked. Columns follow x and rows follow y. `origin` is the `(x, y)` of the outer corner of `cells[0, 0]`, and `cell_size` is 0.1 metres.
+
+## Safety
+
+- Unknown is never treated as safe.
+- Old information counts as no information.
+- When unsure, hover.
+- Stop and land beat everything else.
+- Only a person pressing T can take off.
+- Nothing outside `ground_test.py`, `tello_remote.py` and `video_check.py` talks to the real drone.
+
+## Testing
+
+- Logic files need no camera, model or internet, and have tests for normal use, edge cases and bad input.
+- Anything with an AI model is also run on real pictures, including one with nothing in it. Made-up scores have hidden real bugs here before.
+- Tests use fixed random seeds, so a failure can be repeated.
