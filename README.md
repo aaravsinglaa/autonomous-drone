@@ -46,6 +46,17 @@ python tello_remote.py
 
 Let go of the keys to hover. Closing the window lands the drone.
 
+## 3. Follow me, hand signals and voice (webcam only for now)
+
+```
+python face_tracker.py
+python gestures.py
+python voice.py
+```
+
+- **Hand signals:** open palm to stop, thumbs up for a photo, fist to land.
+- **Voice:** "follow me", "come back", "stop", "land". It works offline, but needs the [small Vosk model](https://alphacephei.com/vosk/models) unzipped into `~/models`.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.

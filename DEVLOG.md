@@ -70,3 +70,11 @@
 - The movement shows on the webcam picture. Nothing is sent to the drone yet.
 
 **Next:** hand signals, then try it on the drone once its video works.
+
+## 2026-12-24: Hand signals and voice
+
+- Built `gestures.py` and `voice.py` in parallel with two VS Code agents, each in its own Git worktree.
+- Review caught three bugs in the voice code: "I'll follow up later" triggered follow, one phrase fired five times, and "follow me stop" stopped and then followed again. All fixed. Stop and land now cancel anything else in the same sentence.
+- Checked with typed phrases and made-up hand shapes. Neither is connected to the drone.
+
+**Next:** try both with a real hand and voice.
