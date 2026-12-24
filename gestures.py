@@ -1,7 +1,9 @@
 import math
 import os
 import sys
+import time
 import urllib.request
+from collections import deque
 
 import cv2
 import mediapipe as mp
@@ -83,7 +85,11 @@ def _classify_hand(landmarks, world, aspect=16 / 9):
     if fold_count <= 1:
         up_or_down, towards_camera = _palm_direction(world)
         if towards_camera < 0.6:
-            return "land on hand" if up_or_down > 0.6 else None
+            # Pointing at the camera looks similar, but the thumb stays tucked in:
+            # at most 0.61 of a palm from the index knuckle, against 0.66 when flat.
+            points = [(p.x, p.y, p.z) for p in world]
+            thumb_out = math.dist(points[4], points[5]) / math.dist(points[0], points[9])
+            return "land on hand" if up_or_down > 0.6 and thumb_out > 0.63 else None
     if fold_count == 0:
         return "stop"
 
@@ -129,8 +135,84 @@ def _get_task_landmarker():
     return _task_landmarker
 
 
+class MotionTracker:
+    """Follows the hand over time, to spot a finger drawing circles."""
+
+    LOOP_SECONDS = 3.0  # a circle has to be finished within this time
+    LOOP_DEGREES = 450  # one and a quarter turns
+    STILL_SECONDS = 0.35
+
+    def __init__(self):
+        self.points = deque()  # (time, fingertip x, fingertip y, hand size)
+        self.spin_until = 0.0
+
+    def add(self, now, landmarks, aspect):
+        xs = [point.x * aspect for point in landmarks]
+        ys = [point.y for point in landmarks]
+        size = max(max(xs) - min(xs), max(ys) - min(ys))
+        if self.points and now - self.points[-1][0] > 0.5:
+            self.points.clear()  # the hand was gone too long to be one movement
+        self.points.append((now, xs[8], ys[8], size))
+        while now - self.points[0][0] > self.LOOP_SECONDS:
+            self.points.popleft()
+        if self._drew_circle():
+            self.points.clear()
+            self.spin_until = now + 1.0
+
+    def spinning(self, now):
+        return now < self.spin_until
+
+    def is_still(self, now):
+        recent = [p for p in self.points if now - p[0] <= self.STILL_SECONDS]
+        if len(recent) < 2:
+            return False
+        moved = math.hypot(
+            max(p[1] for p in recent) - min(p[1] for p in recent),
+            max(p[2] for p in recent) - min(p[2] for p in recent),
+        )
+        return moved < 0.3 * recent[-1][3]
+
+    def _drew_circle(self):
+        points = list(self.points)
+        # Try the last second or so first, then longer stretches for slow circles.
+        for seconds in (1.0, 1.5, 2.0, 2.5, 3.0):
+            recent = [p for p in points if points[-1][0] - p[0] <= seconds]
+            if len(recent) >= 8 and self._is_loop(recent):
+                return True
+        return False
+
+    def _is_loop(self, points):
+        xs, ys = [p[1] for p in points], [p[2] for p in points]
+        centre = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        distances = [math.dist(centre, point) for point in zip(xs, ys)]
+        average = sum(distances) / len(distances)
+        hand_size = sorted(p[3] for p in points)[len(points) // 2]
+        # Too small is a shaky hand. Passing near the middle is a wave, not a loop.
+        if average < 0.25 * hand_size or min(distances) < 0.3 * average:
+            return False
+        width, height = max(xs) - min(xs), max(ys) - min(ys)
+        if min(width, height) < 0.3 * max(width, height):
+            return False
+        angles = [math.atan2(y - centre[1], x - centre[0]) for x, y in zip(xs, ys)]
+        steps = [
+            (after - before + math.pi) % (2 * math.pi) - math.pi
+            for before, after in zip(angles, angles[1:])
+        ]
+        # A circle keeps going one way and doesn't jump across the middle.
+        one_way = abs(sum(steps)) > 0.85 * sum(abs(step) for step in steps)
+        smooth = max(abs(step) for step in steps) < math.radians(110)
+        full_turn = abs(math.degrees(sum(steps))) >= self.LOOP_DEGREES
+        return full_turn and one_way and smooth
+
+
+_motion = MotionTracker()
+
+
 def read_gesture(frame):
-    """Return a stable gesture after 10 consecutive matching frames."""
+    """Return a gesture once it is certain, or None.
+
+    Held signs need 10 matching frames in a row. "spin" needs a finger circle.
+    """
     global _candidate, _candidate_count
 
     if frame is None or getattr(frame, "size", 0) == 0:
@@ -142,12 +224,16 @@ def read_gesture(frame):
     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
     result = _get_task_landmarker().detect(image)
 
+    now = time.monotonic()
     detected = None
     if result.hand_landmarks:
+        landmarks = result.hand_landmarks[0]
         aspect = frame.shape[1] / frame.shape[0]
-        detected = _classify_hand(
-            result.hand_landmarks[0], result.hand_world_landmarks[0], aspect
-        )
+        detected = _classify_hand(landmarks, result.hand_world_landmarks[0], aspect)
+        _motion.add(now, landmarks, aspect)
+        # A moving hand passes through other signs. Only stop counts while moving.
+        if detected != "stop" and not _motion.is_still(now):
+            detected = None
 
     if detected == _candidate:
         _candidate_count += 1
@@ -157,6 +243,8 @@ def read_gesture(frame):
 
     if detected is not None and _candidate_count >= 10:
         return detected
+    if detected != "stop" and _motion.spinning(now):
+        return "spin"
     return None
 
 
@@ -166,7 +254,7 @@ def main():
         print("Could not open webcam.", file=sys.stderr)
         return 1
 
-    print("Show stop (palm to camera), photo (thumbs up), land (fist), or land on hand (flat hand). Press q to quit.")
+    print("Show stop (palm to camera), photo (thumbs up), land (fist), land on hand (flat hand), or spin (circle a finger). Press q to quit.")
     try:
         while True:
             ok, frame = capture.read()

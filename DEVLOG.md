@@ -92,3 +92,10 @@
 - It uses the 3D direction of the palm: facing the camera means stop, facing up means land on hand.
 - Checked on 12 real photos, turned, mirrored and resized: 634 of 640 correct. There is only one photo of a flat hand so far, so this sign needs the most live testing.
 - The drone part isn't built. A camera that looks forward can't see a hand underneath, so the drone will need another way to find it.
+
+## 2026-12-24: Spin
+
+- New sign: circle a finger to make the drone spin. This is the first sign that uses movement, so the code follows the fingertip for up to 3 seconds and looks for one and a quarter turns.
+- Tests: made-up circles at five speeds and sizes all worked. Waving, raising a hand and half loops never set it off. Random hand movement did 3 times in 300.
+- Found while testing: a moving hand passes through other signs, and pointing at the camera read as "land on hand". Now every sign except stop needs a still hand, and "land on hand" needs the thumb out.
+- Not tried live yet, and not connected to the drone.
