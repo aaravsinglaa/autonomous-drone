@@ -79,7 +79,7 @@ Everything the drone knows at one moment is a plain dictionary. The pilots fill 
 - Old information counts as no information.
 - When unsure, hover.
 - Stop and land beat everything else.
-- Only a person pressing T can take off.
+- Only a person can take off: by pressing T, or by holding two controller buttons for a second.
 - Only `ground_test.py`, `tello_remote.py`, `video_check.py`, `dronelink.py` and `preflight.py` may talk to the real drone. Everything else, including the game controller, only suggests `Sticks`.
 
 ## Testing

@@ -130,6 +130,14 @@ It plays a whole search mission in simulation. Press 1, 2 or 3 to change the cam
 
 `network.py` is a small neural network from depth pictures to a path and stick movements. `python network.py` trains it on simple made-up pictures to show that it can learn. It hasn't been trained to fly yet.
 
+## 11. Game controller (pretend drone for now)
+
+```
+python controller.py
+```
+
+Works with Xbox, PlayStation and Switch Pro controllers, and with the keyboard when none is plugged in. Moving a stick takes over from the autopilot at once. Unknown controllers get a short setup.
+
 ## Roadmap
 
 Everything so far has been tested on a simulated drone. Real flights are next.

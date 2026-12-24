@@ -189,3 +189,10 @@ Every number before this used the simulator's exact position and a detector that
 - After 85 seconds of exploring, it's 0.22 m off on average, against 0.36 m without it. The worst flight was still 0.55 m off.
 - Agent 31 built `mapfix.py` for the same job. On the same flights it ended 1.25 m off, for the same reason as the first try, and its check for two places that look alike was switched off in the code. Not used.
 - "Come back" counts as working when it really ends within 1 m of the start.
+
+## 2026-12-24: Game controller
+
+- `controller.py` flies the pretend drone with a real game controller. It was built in a separate chat and needed no fixes.
+- Checked with 160,000 random readings: moving a stick or pressing stop always turned the autopilot off within the same reading, and nothing moved while it was unplugged.
+- `safety.py` limits every stick to 40%, so the controller's normal (50) and fast (70) settings are the same for now. That's a decision for after the first real flights.
+- Only tested with fake controllers so far.
