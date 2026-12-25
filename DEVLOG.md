@@ -274,3 +274,31 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 - The matching itself takes about 5 ms a picture instead of 18.
 - Full missions in 48 new rooms, flown with and without the change that goes around people: 87 of 96 worked, against 84 before. No crashes. That gap could be chance.
 - I chose the tenth on the same 32 flights, but anything from 0.05 to 0.3 did about as well.
+
+## 2026-12-25: Finding things faster
+
+- In half of 40 test rooms the drone took over 77 seconds to find the backpack, and in some 4 or 5 minutes. Often it had already seen it early on.
+- **It forgot too easily.** If the camera missed the backpack for 1.5 seconds, it forgot the place and went exploring, however sure it had been. The camera misses 1 look in 4, so that happened a lot. Now it takes 5 seconds if it was sure.
+- **It flew too close to check.** Within about 1.3 m, something on the floor is below the picture. If it wasn't sure by then, it couldn't see it any more and left. Now it stops 2 m away until it knows.
+- **It kept the newest place, not the best one.** One odd sighting across the room could replace a place it had seen ten times. Two looks that agree are now enough to go and check a place.
+- **It won't accept a spot it just looked at and saw nothing.** Something half hidden behind a chair can look closer than it is.
+- `distance_to()` in `tracks.py` measures half-hidden things from the part that shows.
+
+Holding on to things made it pick the wrong one in 3 of 34 rooms at first, against 0 before. That was mostly the simulator:
+
+- It reported things hidden behind other things, and things too close to be in the picture. Now at least 30% has to show.
+- Its boxes didn't match the shapes it drew, so part of a suitcase could be measured as the backpack behind it.
+- The person could start right on top of the drone, which counted as a crash.
+
+| Full missions in 80 new rooms, same simulator | Before | After |
+| --- | --- | --- |
+| Found it and came back | 74 | 79 |
+| Average search | 91 s | 51 s |
+| Searches over 150 s | 16 | 4 |
+| Picked the wrong thing | 1 | 1 |
+| Crashes | 0 | 0 |
+
+- The simulator changed, so don't compare these with older tables.
+- 5 rooms more out of 80 could partly be chance. The shorter searches aren't: they go down in both halves of the rooms.
+- **No way home:** the earlier position fix also cured the room where it saw no way back. It got home in 45 of 45 rooms.
+- **Still open:** room 9767, where it picks something 4 m from the backpack.

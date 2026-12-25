@@ -16,9 +16,33 @@ MATCH_SIGMAS = 3.5  # how surprising a position can be and still be the same thi
 MEASUREMENT_SPREAD = 0.15  # metres
 SPEED_CHANGE = 0.1  # how quickly things are expected to change speed
 TRACK_LIFETIME = 1.5
+ENOUGH_LEFT = 0.2  # least of a box, next to its middle, to measure a distance from
 MOST_DEPTH = 0.3  # metres from a thing's front to its middle, at most
 FLAT = {"door", "doorway", "window", "picture", "poster", "mirror", "tv", "television"}
 UNPROVEN_LOOKS = 4  # drop a new, unproven track after this many looks without seeing it
+
+
+def distance_to(box, depth, others=()):
+    """Middle distance to the thing in a box, or None. others are the picture's other boxes.
+
+    When something stands partly behind something else, their boxes overlap, and the overlap
+    shows the one in front. So this uses the part that's in this box alone, if there's enough.
+    """
+    left, top, width, height = (int(value) for value in box)
+    whole = np.zeros(depth.shape, bool)
+    whole[max(0, top):top + height, max(0, left):left + width] = True
+    middle = np.zeros(depth.shape, bool)  # the edges of a box are often background
+    middle[max(0, top + height // 4):max(0, top + 3 * height // 4 + 1),
+           max(0, left + width // 3):max(0, left + 2 * width // 3 + 1)] = True
+    alone = np.ones(depth.shape, bool)
+    for x, y, wide, tall in others:
+        alone[max(0, int(y)):max(0, int(y + tall)), max(0, int(x)):max(0, int(x + wide))] = False
+    for part in (middle & alone, whole & alone, middle):
+        values = depth[part]
+        values = values[np.isfinite(values)]
+        if values.size and values.size >= ENOUGH_LEFT * middle.sum():
+            return float(np.median(values))
+    return None
 
 
 def to_map(box, distance, pose, name=""):
