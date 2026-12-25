@@ -24,6 +24,22 @@ class MapTest(unittest.TestCase):
         self.assertLess(left[0], 10.0)
         self.assertGreater(right[0], 10.0)
 
+    def test_distance_to_something_half_hidden(self):
+        depth = np.full((720, 960), 5.0, np.float32)  # the wall
+        chair, bag = (300, 300, 200, 300), (420, 320, 120, 100)
+        depth[320:420, 420:540] = 4.0
+        depth[300:600, 300:500] = 2.0
+        self.assertEqual(tracks.distance_to(bag, depth), 2.0)
+        self.assertEqual(tracks.distance_to(bag, depth, [chair]), 4.0)
+        self.assertEqual(tracks.distance_to(chair, depth, [bag]), 2.0)
+        # On the chair, not behind it: there's nothing left over, so it uses it all.
+        self.assertEqual(tracks.distance_to((320, 320, 100, 100), depth, [chair]), 2.0)
+
+    def test_distance_with_nothing_to_measure(self):
+        depth = np.full((720, 960), np.nan, np.float32)
+        self.assertIsNone(tracks.distance_to((100, 100, 50, 50), depth))
+        self.assertIsNone(tracks.distance_to((950, 710, 50, 50), depth))
+
     def test_left_right_and_centre_at_heading_ninety(self):
         pose = (10.0, 20.0, 1.0, 90.0)
         centre = tracks.to_map((470, 360, 20, 40), 10.0, pose)

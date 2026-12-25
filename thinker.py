@@ -42,9 +42,11 @@ STILL_SECONDS = 5.0  # someone who hasn't moved for this long is something to go
 STILL_METRES = 0.5  # moving less than this is only the position jumping about
 FORGET_PERSON = 3.0  # seconds; the camera can miss someone who is still there
 THERE = 0.6  # metres; planner.py may stop a little short of the exact point
-FOUND_THERE = 1.3  # close enough to something to check it
+FOUND_THERE = 1.3  # close enough to something to say it's found
+CHECK_FROM = 2.0  # check what it is from here; any closer and the floor is out of the picture
 LOOK_SECONDS = 10.0  # longest time to spend turning on the spot
 CHECK_SECONDS = 1.5  # how long a place must look empty before forgetting it
+SURE_SECONDS = 5.0  # the same for a target it's sure of; the camera misses things in plain view
 VIEW_DEGREES, VIEW_METRES = 60, 3.5
 SEARCHED_METRES = 0.8  # don't explore this close to a spot already searched
 SMALLEST_EDGE = 3  # cells; ignore tiny gaps in the map
@@ -227,7 +229,7 @@ class Thinker:
         self._started = None
         self._trip = None  # (goal, started, why)
         self._looking = None  # (started, last heading, degrees turned)
-        self._empty_since = {}
+        self._empty = {}  # seconds each place has been in view with nothing there
         self._still_since = None  # (place, time) it last really moved
         self._detour_until = -math.inf
         self._result = ""
@@ -397,6 +399,7 @@ class Thinker:
             else:
                 doubt[0] = place
                 doubt[1] += RIGHT_NAME
+                self._worth_a_look(doubt, new)
         for thing, place in new:
             if self._is_target(thing) or thing.get("id") in self._separate:
                 continue
@@ -415,9 +418,24 @@ class Thinker:
                         and math.dist(entry.place, doubt[0]) < SAME_THING):
                     self.memory.forget(name)
 
+    def _worth_a_look(self, doubt, new):
+        """Two looks that agree are worth flying to, unless somewhere else looks better."""
+        place, score = doubt
+        entry = self.memory.get(self.target)
+        if entry is None or score >= self._score_at(entry.place):
+            seen = max(thing["last_seen"] for thing, spot in new if spot == place)
+            self.memory.confirm(self.target, place, seen)
+
+    def _score_at(self, place):
+        return max((score for spot, score in self._doubts
+                    if math.dist(spot, place) < SAME_THING), default=-math.inf)
+
     def _doubtful(self, place):
-        return any(score < SURE and math.dist(spot, place) < SAME_THING
-                   for spot, score in self._doubts)
+        return -math.inf < self._score_at(place) < SURE
+
+    def _is_sure(self, place):
+        """Has the camera agreed often enough that the target here is the real one?"""
+        return self._score_at(place) >= SURE
 
     def _remember(self, scene, now):
         self.memory.decay(now)
@@ -426,6 +444,11 @@ class Thinker:
             seen = seen if _number(seen) else now
             unsure = thing.get("uncertainty")
             unsure = unsure if _number(unsure) else 0.1
+            place = (thing["x"], thing["y"])
+            known = self.memory.get(self.target) if self._is_target(thing) else None
+            if known and math.dist(known.place, place) >= SAME_THING and (
+                    self._score_at(known.place) > self._score_at(place)):
+                continue  # one odd sighting mustn't make it forget a better one
             if now - seen <= 1.0 and not self._ruled_out(thing):
                 self.memory.confirm(thing["name"], (thing["x"], thing["y"]), seen,
                                     max(0.5, 1.0 - unsure))
@@ -443,24 +466,36 @@ class Thinker:
                     and _number(thing.get("x")) and _number(thing.get("y"))):
                 yield thing
 
-    def _forget_missing(self, scene, now):
-        """If it can clearly see the place and the thing isn't there, the thing has gone."""
+    def _can_see(self, scene, place, furthest):
+        """Is this place in the picture, with nothing on the map in the way?"""
         pose = scene.get("pose")
         here = _place(pose)
         if here is None or len(pose) < 4 or not _number(pose[3]):
-            return
+            return False
+        gap = math.dist(here, place)
+        angle = math.degrees(math.atan2(place[0] - here[0], place[1] - here[1]))
+        off = abs((angle - pose[3] + 180) % 360 - 180)
+        return (FOUND_THERE < gap < furthest and off < VIEW_DEGREES / 2 - 5
+                and self._line_clear(scene, here, place, gap))
+
+    def _forget_missing(self, scene, now):
+        """If it can clearly see the place and the thing isn't there, the thing has gone."""
+        # Even a sighting it isn't sure of yet means the place isn't empty.
+        glimpses = [(_words(thing["name"]), (thing["x"], thing["y"]))
+                    for thing in self._things(scene, confirmed=False)
+                    if _number(thing.get("last_seen")) and now - thing["last_seen"] <= 1.0]
         for name, entry in self.memory.items():
-            gap = math.dist(here, entry.place)
-            angle = math.degrees(math.atan2(entry.place[0] - here[0], entry.place[1] - here[1]))
-            off = abs((angle - pose[3] + 180) % 360 - 180)
-            visible = (0.7 < gap < VIEW_METRES and off < VIEW_DEGREES / 2 - 5
-                       and now - entry.seen_at > 0.5
-                       and self._line_clear(scene, here, entry.place, gap))
-            if not visible:
-                self._empty_since.pop(name, None)
-            elif now - self._empty_since.setdefault(name, now) >= CHECK_SECONDS:
-                self.memory.forget(name)
-                self._empty_since.pop(name)
+            seen = now - entry.seen_at <= 0.5 or any(
+                name == other and math.dist(entry.place, place) < SAME_THING
+                for other, place in glimpses)
+            if seen:
+                self._empty.pop(name, None)
+            elif self._can_see(scene, entry.place, VIEW_METRES):
+                self._empty[name] = self._empty.get(name, 0.0) + max(0.0, now - self._now)
+                if self._empty[name] >= (
+                        SURE_SECONDS if self._is_sure(entry.place) else CHECK_SECONDS):
+                    self.memory.forget(name)
+                    self._empty.pop(name)
 
     def _grid(self, scene):
         cells, origin, size = scene.get("cells"), _place(scene.get("origin")), scene.get("cell_size")
@@ -564,13 +599,19 @@ class Thinker:
         if self.target:
             entry = self.memory.get(self.target)
             if entry and entry.confidence >= TOO_UNSURE:
-                fresh = now - entry.seen_at <= 1.0
+                # Up close, something on the floor drops out of the bottom of the picture.
+                sure = self._is_sure(entry.place)
+                # Something that hides it can make it look closer than it is, so that only
+                # counts if this place didn't look empty on the way.
+                unseen = self._empty.get(entry.name, 0.0)
+                fresh = now - entry.seen_at <= (SURE_SECONDS if sure and unseen < 1.0 else 1.0)
                 place = entry.place
                 last = self.last_decision
                 if last and last.action == GO_TO and math.dist(last.goal, place) < SAME_PLACE:
                     place = last.goal
                 near = here is not None and math.dist(here, entry.place) <= FOUND_THERE
-                if near and fresh and self._doubtful(entry.place):
+                if fresh and self._doubtful(entry.place) and (
+                        near or self._can_see(scene, entry.place, CHECK_FROM)):
                     return self._say(HOVER, None, f"That might not be the {self.target}, "
                                      "so I'm looking again.", 0.5, now)
                 if near and fresh:
@@ -742,7 +783,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
     from occupancy import OccupancyMap
     from planner import Planner, stop_short
     from scanmatch import WallMatcher
-    from tracks import Tracker, to_map
+    from tracks import Tracker, distance_to, to_map
     from world import World
 
     world, room = World(seed), OccupancyMap(centre=(4.0, 4.0))
@@ -781,11 +822,10 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
             _, taken, seen, old_depth, old_pose = waiting.pop(0)
             found = []
             for name, box, score in seen:
-                x, y, width, height = box
-                patch = old_depth[y + height // 4:y + 3 * height // 4 + 1,
-                                  x + width // 3:x + 2 * width // 3 + 1]
-                if np.isfinite(patch).any():
-                    place = to_map(box, float(np.nanmedian(patch)), old_pose, name)
+                others = [other for _, other, _ in seen if other is not box]
+                distance = distance_to(box, old_depth, others)
+                if distance is not None:
+                    place = to_map(box, distance, old_pose, name)
                     found.append((name, place, score))
             things = [dict(id=t.id, name=t.name, x=t.position[0], y=t.position[1],
                            confirmed=t.confirmed, x_speed=t.velocity[0], y_speed=t.velocity[1],

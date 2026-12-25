@@ -4,6 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from thinker import (
@@ -127,7 +129,6 @@ class MemoryAndPlanningTest(unittest.TestCase):
                 visited.add(decision.goal)
 
     def test_search_gives_up_when_area_is_exhausted(self):
-        import numpy as np
         thinker = Thinker()
         thinker.give_order("find cat", 0)
         scene = self.scene(0, cells=np.zeros((2, 2), dtype=np.int8))
@@ -136,7 +137,6 @@ class MemoryAndPlanningTest(unittest.TestCase):
         self.assertIn("Not found", decision.reason)
 
     def test_random_houses_never_freeze(self):
-        import numpy as np
         rng = random.Random(12345)
         for seed in range(200):
             rng.seed(seed)
@@ -259,7 +259,6 @@ class InterruptionTest(unittest.TestCase):
         thinker = Thinker()
         thinker.give_order("find dog", 0)
         thinker.update(self.scene(1, lost_target=True), 1)
-        import numpy as np
         decision = thinker.update(self.scene(2, cells=np.zeros((9, 9), np.int8),
                                              origin=(-1, -1), cell_size=1), 2)
         self.assertIn(decision.action,
@@ -280,6 +279,72 @@ class InterruptionTest(unittest.TestCase):
         self.assertEqual(len([x for x in explanation.split(".") if x.strip()]), 2)
 
 
+class HoldOnToItTest(unittest.TestCase):
+    """The camera misses things that are in plain view, so one gap mustn't undo a search."""
+
+    def setUp(self):
+        self.thinker = Thinker()
+        self.now = 0.0
+        self.things = []
+        self.thinker.give_order("find the red backpack", 0)
+
+    def fly(self, seconds, pose, sees=(), confirmed=True):
+        """Hold one pose, with a camera that answers every 0.4 s."""
+        for step in range(round(seconds / 0.1)):
+            self.now += 0.1
+            if step % 4 == 0:
+                self.things = [t for t in self.things if self.now - t["last_seen"] < 1.5
+                               and t["name"] not in [name for name, _ in sees]]
+                self.things += [dict(id=name, name=name, x=x, y=y, confirmed=confirmed,
+                                     uncertainty=0.1, last_seen=self.now)
+                                for name, (x, y) in sees]
+            decision = self.thinker.update(dict(
+                time=self.now, pose=pose, things=self.things, origin=(-5.0, -5.0),
+                cells=np.zeros((100, 100), np.int8), cell_size=0.1), self.now)
+        return decision
+
+    def test_a_gap_does_not_make_it_forget_a_sure_backpack(self):
+        self.fly(4, (0, 0, 1, 0), [("red backpack", (0, 3))])
+        self.fly(3, (0, 0, 1, 0))
+        self.assertIsNotNone(self.thinker.memory.get("red backpack"))
+        self.fly(6, (0, 0, 1, 0))
+        self.assertIsNone(self.thinker.memory.get("red backpack"))  # it really has gone
+
+    def test_it_soon_forgets_one_it_was_never_sure_of(self):
+        self.fly(1, (0, 0, 1, 0), [("red backpack", (0, 3))])
+        self.fly(3.5, (0, 0, 1, 0))
+        self.assertIsNone(self.thinker.memory.get("red backpack"))
+
+    def test_an_unproven_sighting_is_worth_flying_to_after_two_looks(self):
+        self.assertNotEqual(self.fly(0.3, (0, 0, 1, 0), [("red backpack", (0, 3))], False).action,
+                            GO_TO)
+        self.assertEqual(self.fly(0.6, (0, 0, 1, 0), [("red backpack", (0, 3))], False).action,
+                         GO_TO)
+
+    def test_an_odd_sighting_does_not_replace_a_better_one(self):
+        self.fly(4, (0, 0, 1, 0), [("red backpack", (0, 3))])
+        self.assertEqual(self.fly(0.4, (0, 0, 1, 0), [("red backpack", (3, 4))]).goal, (0, 3))
+
+    def test_it_checks_from_where_the_floor_is_still_in_the_picture(self):
+        self.assertEqual(self.fly(1, (0, 0, 1, 0), [("red backpack", (0, 2.5))]).action, GO_TO)
+        self.assertEqual(self.fly(0.4, (0, 0.7, 1, 0), [("red backpack", (0, 2.5))]).action, HOVER)
+        self.assertEqual(self.fly(3, (0, 0.7, 1, 0), [("red backpack", (0, 2.5))]).action, GO_TO)
+
+    def found(self):
+        return any(entry["action"] == CONFIRM for entry in self.thinker.log)
+
+    def test_confirms_one_that_just_left_the_bottom_of_the_picture(self):
+        self.fly(4, (0, 0, 1, 0), [("red backpack", (0, 2.5))])
+        self.fly(1.5, (0, 1.3, 1, 0))
+        self.assertTrue(self.found())
+
+    def test_does_not_confirm_a_place_that_looked_empty_on_the_way(self):
+        self.fly(4, (0, 0, 1, 0), [("red backpack", (0, 2.5))])
+        self.fly(2.5, (0, 0.8, 1, 0))
+        self.fly(1.5, (0, 1.3, 1, 0))
+        self.assertFalse(self.found())
+
+
 class WholeMissionTest(unittest.TestCase):
     def test_finds_the_backpack_and_comes_back(self):
         import thinker as brain
@@ -291,7 +356,6 @@ class WholeMissionTest(unittest.TestCase):
         self.assertLess(math.dist(world.pose[:2], mind.home), 0.8)
 
     def test_keeps_the_same_goal_until_it_gets_there(self):
-        import numpy as np
         cells = np.full((60, 60), -1, dtype=np.int8)
         cells[10:50, 10:50] = 0
         mind = Thinker()
