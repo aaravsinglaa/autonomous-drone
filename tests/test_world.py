@@ -111,7 +111,7 @@ class WorldTest(unittest.TestCase):
         left, top, width, _ = world.sightings()[0][1]
         self.assertAlmostEqual(left, columns.min(), delta=2)
         self.assertAlmostEqual(left + width, columns.max() + 1, delta=2)
-        self.assertAlmostEqual(top, rows.min(), delta=15)
+        self.assertAlmostEqual(top, rows.min(), delta=2)
 
     def test_only_sees_what_a_camera_could(self):
         def thing(name, x, y, top=0.8):
