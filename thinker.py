@@ -44,6 +44,7 @@ FORGET_PERSON = 3.0  # seconds; the camera can miss someone who is still there
 THERE = 0.6  # metres; planner.py may stop a little short of the exact point
 FOUND_THERE = 1.3  # close enough to something to say it's found
 CHECK_FROM = 2.0  # check what it is from here; any closer and the floor is out of the picture
+TOO_CLOSE = 1.0  # metres; small things this close are below the picture, so it can't see one
 LOOK_SECONDS = 10.0  # longest time to spend turning on the spot
 CHECK_SECONDS = 1.5  # how long a place must look empty before forgetting it
 SURE_SECONDS = 5.0  # the same for a target it's sure of; the camera misses things in plain view
@@ -70,6 +71,7 @@ SURE = math.log(9)  # 9 to 1 either way
 FADES = {"person": 0.025, "animal": 0.018, "furniture": 0.0005, "other": 0.002}
 ANIMALS = {"dog", "cat", "bird", "horse", "cow", "sheep"}
 FURNITURE = {"chair", "bench", "table", "couch", "bed", "desk", "cabinet", "sofa", "door"}
+BIG = FURNITURE | {"person", "people"}
 TOO_UNSURE = 0.2  # below this, a memory isn't worth flying to
 
 
@@ -236,6 +238,7 @@ class Thinker:
         self._standing = []  # [place, since, last seen] for each person close by
         self._looks = {}  # each thing's id: when it was last counted
         self._doubts = []  # [place, score] for each possible target
+        self._others = []  # [place, looks] for everything called something else
         self._separate = set()  # ids of other things seen beside the target, so not confused
         self.not_it = []  # places of look-alikes
 
@@ -318,6 +321,7 @@ class Thinker:
         things, pose = self._seen
         if not self._wanted or pose is None:
             return None
+        things = [thing for thing in things if not self._too_close(thing)]
         choice = self.whichone.choose(self._wanted, things, pose, now)
         if choice.status in (whichone.PICKED, whichone.ASK):
             return self._take(choice, now)
@@ -368,11 +372,19 @@ class Thinker:
     def _is_target(self, thing):
         return bool(self.target) and set(self.target.split()) <= set(_words(thing["name"]).split())
 
+    def _too_close(self, thing):
+        """Too close to be real. Things it imagines pile up on a wall right in front of it."""
+        pose = self._seen[1]
+        return (pose is not None and math.dist(pose[:2], (thing["x"], thing["y"])) < TOO_CLOSE
+                and not set(_words(thing["name"]).split()) & BIG)
+
     def _ruled_out(self, thing):
         if not self._is_target(thing):
             return False
         place = (thing["x"], thing["y"])
         if self._chosen and math.dist(self._chosen, place) > OTHER_ONE:
+            return True
+        if self._too_close(thing):
             return True
         # "The chair next to the bed" isn't any chair, so wait until that one is found.
         if self._wanted and whichone.split(self._wanted)[1]:
@@ -390,12 +402,16 @@ class Thinker:
                     and _words(thing["name"]) != "person"):
                 self._looks[thing.get("id")] = seen
                 new.append((thing, (thing["x"], thing["y"])))
+        self._side_by_side(new)
         targets = [place for thing, place in new
                    if self._is_target(thing) and not self._ruled_out(thing)]
         for place in targets:
             doubt = min(self._doubts, key=lambda d: math.dist(d[0], place), default=None)
             if doubt is None or math.dist(doubt[0], place) > SAME_THING:
-                self._doubts.append([place, RIGHT_NAME])
+                # What it was called before this counts too.
+                before = sum(looks for spot, looks in self._others
+                             if math.dist(spot, place) < SAME_THING)
+                self._doubts.append([place, RIGHT_NAME + WRONG_NAME * before])
             else:
                 doubt[0] = place
                 doubt[1] += RIGHT_NAME
@@ -403,12 +419,15 @@ class Thinker:
         for thing, place in new:
             if self._is_target(thing) or thing.get("id") in self._separate:
                 continue
-            if any(math.dist(place, target) < SAME_THING for target in targets):
-                self._separate.add(thing.get("id"))  # both in one picture: two things
-                continue
             for doubt in self._doubts:
                 if math.dist(doubt[0], place) < SAME_THING:
                     doubt[1] += WRONG_NAME
+            other = min(self._others, key=lambda o: math.dist(o[0], place), default=None)
+            if other is None or math.dist(other[0], place) > SAME_THING:
+                self._others.append([place, 1])
+            else:
+                other[0] = place
+                other[1] += 1
         for doubt in [d for d in self._doubts if d[1] <= -SURE]:
             self._doubts.remove(doubt)
             self.not_it.append(doubt[0])
@@ -417,6 +436,17 @@ class Thinker:
                 if (set(self.target.split()) <= set(name.split())
                         and math.dist(entry.place, doubt[0]) < SAME_THING):
                     self.memory.forget(name)
+
+    def _side_by_side(self, new):
+        """The target and something else in one picture are two things, so neither is a mistake."""
+        targets = [place for thing, place in new if self._is_target(thing)]
+        for thing, place in new:
+            if self._is_target(thing) or not any(
+                    math.dist(place, target) < SAME_THING for target in targets):
+                continue
+            self._separate.add(thing.get("id"))
+            self._others = [o for o in self._others if math.dist(o[0], place) >= SAME_THING]
+            self.not_it = [spot for spot in self.not_it if math.dist(spot, place) >= SAME_THING]
 
     def _worth_a_look(self, doubt, new):
         """Two looks that agree are worth flying to, unless somewhere else looks better."""
@@ -430,12 +460,10 @@ class Thinker:
         return max((score for spot, score in self._doubts
                     if math.dist(spot, place) < SAME_THING), default=-math.inf)
 
-    def _doubtful(self, place):
-        return -math.inf < self._score_at(place) < SURE
-
     def _is_sure(self, place):
         """Has the camera agreed often enough that the target here is the real one?"""
-        return self._score_at(place) >= SURE
+        # _judge() doesn't mark people, because someone may stand in front of anything.
+        return self.target == "person" or self._score_at(place) >= SURE
 
     def _remember(self, scene, now):
         self.memory.decay(now)
@@ -610,7 +638,7 @@ class Thinker:
                 if last and last.action == GO_TO and math.dist(last.goal, place) < SAME_PLACE:
                     place = last.goal
                 near = here is not None and math.dist(here, entry.place) <= FOUND_THERE
-                if fresh and self._doubtful(entry.place) and (
+                if fresh and not sure and (
                         near or self._can_see(scene, entry.place, CHECK_FROM)):
                     return self._say(HOVER, None, f"That might not be the {self.target}, "
                                      "so I'm looking again.", 0.5, now)
