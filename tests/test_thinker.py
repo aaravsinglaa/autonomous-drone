@@ -330,6 +330,31 @@ class HoldOnToItTest(unittest.TestCase):
         self.assertEqual(self.fly(0.4, (0, 0.7, 1, 0), [("red backpack", (0, 2.5))]).action, HOVER)
         self.assertEqual(self.fly(3, (0, 0.7, 1, 0), [("red backpack", (0, 2.5))]).action, GO_TO)
 
+    def test_what_it_was_called_before_counts(self):
+        self.fly(0.8, (0, 0, 1, 0), [("yellow suitcase", (0, 3))])
+        self.fly(4, (0, 0, 1, 0), [("red backpack", (0, 3))])
+        self.assertIsNone(self.thinker.memory.get("red backpack"))
+
+    def test_a_backpack_beside_a_chair_it_saw_first(self):
+        self.fly(4, (0, 0, 1, 0), [("blue chair", (0.3, 3))])
+        self.fly(0.4, (0, 0, 1, 0), [("red backpack", (0, 3))])  # looks like a mix-up
+        self.fly(4, (0, 0, 1, 0), [("blue chair", (0.3, 3)), ("red backpack", (0, 3))])
+        self.assertEqual(self.thinker.memory.get("red backpack").place, (0, 3))
+
+    def test_small_things_it_could_not_see_this_close_do_not_count(self):
+        self.fly(6, (0, 0, 1, 0), [("red backpack", (0, 0.7))])
+        self.assertFalse(self.found())
+        self.assertIsNone(self.thinker.memory.get("red backpack"))
+        self.thinker.give_order("find the door", self.now)
+        self.fly(4, (0, 0, 1, 0), [("door", (0, 0.7))])
+        self.assertIn("Found the door.", self.thinker._result)
+
+    def test_one_look_from_close_by_is_never_enough(self):
+        # Too close for that look to count, and then it drifts back a little.
+        self.fly(0.1, (0, 0.65, 1, 0), [("red backpack", (0, 1.6))])
+        self.fly(0.3, (0, 0.5, 1, 0))
+        self.assertFalse(self.found())
+
     def found(self):
         return any(entry["action"] == CONFIRM for entry in self.thinker.log)
 

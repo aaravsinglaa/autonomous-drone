@@ -302,3 +302,23 @@ Holding on to things made it pick the wrong one in 3 of 34 rooms at first, again
 - 5 rooms more out of 80 could partly be chance. The shorter searches aren't: they go down in both halves of the rooms.
 - **No way home:** the earlier position fix also cured the room where it saw no way back. It got home in 45 of 45 rooms.
 - **Still open:** room 9767, where it picks something 4 m from the backpack.
+
+## 2026-12-25: Picking the wrong thing
+
+- In room 9767 the camera called the suitcase a suitcase twice, then a red backpack 13 times out of 14. The drone threw the first two looks away, because it only started counting once something had been called the target. Now they count.
+- If the target and something else are seen side by side in one picture, they're two things. So a backpack beside a chair it saw first is still found.
+- **Imagined sightings** all land on the same spot when it's right in front of a wall, and added up. It can't see small things on the floor within 1 m, so those looks no longer count. Doors, furniture and people still do.
+- **One look could be enough.** With nothing recorded about a place, it said "found" straight away. Now it always has to be sure first.
+- **Simulator:** the top of the pretend camera's boxes was up to 15 pixels too low, so a strip of suitcase could be measured as the backpack behind it.
+
+Wrong picks are too rare to judge from flights, so I tested the deciding part alone, with 1,500 made-up searches of each kind:
+
+| Quick trials | Before | After |
+| --- | --- | --- |
+| Picked wrong, with a look-alike called the wrong name half the time | 0.8% | 0.3% |
+| Picked something imagined on a near wall | 1.3% | 0% |
+| Found a real backpack | 99.7% | 99.7% |
+| Found a backpack beside a chair | 97.7% | 99.1% |
+
+- Full missions in 80 new rooms, same simulator: 74 worked against 73, and 2 picked wrong against 3. That's no real difference. No crashes, and searches take as long as before.
+- **Still open:** room 10032, where the camera is wrong 10 times out of 11, and room 10014, where the backpack is so close that only its top shows and the floor behind it gets measured.
