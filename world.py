@@ -18,6 +18,8 @@ RADIUS = 0.1
 CEILING = 3.0
 ROUTE_WIDTH = 0.8  # every target can be reached through gaps at least this wide
 PERSON_GAP = 0.6  # people don't walk into the drone
+START_GAP = 1.0  # or start next to it
+SEEN_SHARE = 0.3  # least of a thing that has to show for the camera to spot it
 
 
 class MovingPerson:
@@ -99,7 +101,8 @@ class World:
         self.person = MovingPerson(0.0, 0.0, self.rng)
         for _ in range(100):
             person_x, person_y = self._random_free_point(margin=0.35)
-            if self._point_free_person(person_x, person_y):
+            if (self._point_free_person(person_x, person_y)
+                    and math.dist((person_x, person_y), (self._x, self._y)) > START_GAP):
                 break  # someone standing in a target could never walk away
         self.person = MovingPerson(person_x, person_y, self.rng)
         self._choose_person_destination()
@@ -580,19 +583,26 @@ class World:
         return picture
 
     def _project_box(self, x, y, width, height, center_height):
-        dx_world = x - self._x
-        dy_world = y - self._y
+        """The box around a thing, as depth_picture() draws it. None if it's out of the picture."""
         angle = math.radians(self._heading)
-        right = dx_world * math.cos(angle) - dy_world * math.sin(angle)
-        ahead = dx_world * math.sin(angle) + dy_world * math.cos(angle)
-        if ahead <= 0.1:
-            return None
-        cx = 480 + FOCAL_LENGTH * right / ahead
-        cy = 360 - FOCAL_LENGTH * (center_height - self._height) / ahead
-        box_width = max(1, int(round(FOCAL_LENGTH * width / ahead)))
-        box_height = max(1, int(round(FOCAL_LENGTH * height / ahead)))
-        left = int(round(cx - box_width / 2))
-        top = int(round(cy - box_height / 2))
+        half = width / 2
+        aheads, columns = [], []
+        for corner_x, corner_y in ((x - half, y - half), (x - half, y + half),
+                                   (x + half, y - half), (x + half, y + half)):
+            dx_world, dy_world = corner_x - self._x, corner_y - self._y
+            right = dx_world * math.cos(angle) - dy_world * math.sin(angle)
+            ahead = dx_world * math.sin(angle) + dy_world * math.cos(angle)
+            if ahead <= 0.1:
+                return None
+            aheads.append(ahead)
+            columns.append(480 + FOCAL_LENGTH * right / ahead)
+        above = center_height + height / 2 - self._height
+        # The closest corner is the lowest in the picture for anything below the drone.
+        top = 360 - FOCAL_LENGTH * above / (min(aheads) if above < 0 else max(aheads))
+        middle = (min(aheads) + max(aheads)) / 2
+        left, top = int(round(min(columns))), int(round(top))
+        box_width = max(1, int(round(max(columns) - min(columns))))
+        box_height = max(1, int(round(FOCAL_LENGTH * height / middle)))
         if left + box_width < 0 or left >= WIDTH_PIXELS:
             return None
         if top + box_height < 0 or top >= HEIGHT_PIXELS:
@@ -604,6 +614,28 @@ class World:
         if right_pixel <= left or bottom_pixel <= top:
             return None
         return (left, top, right_pixel - left, bottom_pixel - top)
+
+    def _share_showing(self, obj, box, objects):
+        """How much of a thing is in the picture and not behind another one, 0 to 1."""
+        angle = math.radians(self._heading)
+
+        def ahead(thing):
+            return ((thing["x"] - self._x) * math.sin(angle)
+                    + (thing["y"] - self._y) * math.cos(angle))
+
+        left, first_row, width, height = box
+        shows = np.ones((height, width), bool)
+        for other in objects:
+            if other is obj or ahead(other) >= ahead(obj):
+                continue
+            front_box = self._project_box(other["x"], other["y"], other["width"],
+                                          other["height"], other["center_height"])
+            if front_box:
+                x, y, wide, tall = front_box
+                shows[max(0, y - first_row):max(0, y + tall - first_row),
+                      max(0, x - left):max(0, x + wide - left)] = False
+        whole = (FOCAL_LENGTH / ahead(obj)) ** 2 * obj["width"] * obj["height"]
+        return shows.sum() / whole
 
     def sightings(self, miss_probability=None, false_probability=None,
                   miss=None, false=None, missed=None, false_ones=None):
@@ -645,6 +677,8 @@ class World:
                 include_targets=False, include_person=(obj["name"] != "person")
             )
             if first is not None and first < distance - 0.05:
+                continue
+            if self._share_showing(obj, box, objects) < SEEN_SHARE:
                 continue
             score = max(0.55, 1.0 - distance * 0.08)
             result.append((obj["name"], box, float(score)))
