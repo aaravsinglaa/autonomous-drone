@@ -82,6 +82,7 @@ Everything the drone knows at one moment is a plain dictionary. The pilots fill 
 - Only a person can take off: by pressing T, or by holding two controller buttons for a second.
 - Only `ground_test.py`, `tello_remote.py`, `video_check.py`, `live_video.py`, `video_tests.py`, `dronelink.py` and `preflight.py` may talk to the real drone. Everything else, including the game controller, only suggests `Sticks`.
 - `stop_short()` in `planner.py` blocks flying forward into anything close in the newest depth picture, even if the map says it's free.
+- The drone waits for anyone within 1 m. If they stand still for 5 seconds, it goes around them instead, except when it's following them.
 
 ## Testing
 

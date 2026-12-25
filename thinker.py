@@ -38,6 +38,9 @@ BATTERY_PER_METRE = 0.5  # a rough guess, to be measured on the real drone
 HOME_BATTERY, LAND_BATTERY = 30, 15  # percent
 LOST_METRES = 0.5  # hover if the position could be further off than this
 PERSON_METRES = 1.0
+STILL_SECONDS = 5.0  # someone who hasn't moved for this long is something to go around
+STILL_METRES = 0.5  # moving less than this is only the position jumping about
+FORGET_PERSON = 3.0  # seconds; the camera can miss someone who is still there
 THERE = 0.6  # metres; planner.py may stop a little short of the exact point
 FOUND_THERE = 1.3  # close enough to something to check it
 LOOK_SECONDS = 10.0  # longest time to spend turning on the spot
@@ -228,6 +231,7 @@ class Thinker:
         self._still_since = None  # (place, time) it last really moved
         self._detour_until = -math.inf
         self._result = ""
+        self._standing = []  # [place, since, last seen] for each person close by
         self._looks = {}  # each thing's id: when it was last counted
         self._doubts = []  # [place, score] for each possible target
         self._separate = set()  # ids of other things seen beside the target, so not confused
@@ -488,9 +492,7 @@ class Thinker:
                 or scene.get("location_uncertain") is True):
             return self._say(HOVER, None, "I'm not sure where I am, so I'm hovering.", 1.0, now)
         here = _place(scene.get("pose"))
-        close = scene.get("person_too_close") is True or (here is not None and any(
-            _words(t["name"]) == "person" and math.dist(here, (t["x"], t["y"])) < PERSON_METRES
-            for t in self._things(scene, confirmed=False)))  # better to wait for nobody
+        close = self._wait_for_someone(scene, here, now) or scene.get("person_too_close") is True
         if close and self.plan[0] != "LAND":
             return self._say(HOVER, None, "Someone is close, so I'm waiting.", 1.0, now)
         if _number(battery) and battery <= HOME_BATTERY and self.plan[0] not in ("RETURN", "LAND"):
@@ -502,6 +504,28 @@ class Thinker:
         if scene.get("lost_target") is True:
             return self._say(HOVER, None, "I lost sight of it, so I'm waiting a moment.", 1.0, now)
         return None
+
+    def _wait_for_someone(self, scene, here, now):
+        """Is anyone close, unless they've stood still so long that it can go around them?
+
+        planner.py keeps its distance from them and still stops if they step into the way.
+        """
+        self._standing = [s for s in self._standing if now - s[2] < FORGET_PERSON]
+        if here is None:
+            return False
+        wait = False
+        for thing in self._things(scene, confirmed=False):  # better to wait for nobody
+            place = (thing["x"], thing["y"])
+            if _words(thing["name"]) != "person" or math.dist(here, place) >= PERSON_METRES:
+                continue
+            known = min(self._standing, key=lambda s: math.dist(s[0], place), default=None)
+            if known is None or math.dist(known[0], place) > STILL_METRES:
+                known = [place, now, now]
+                self._standing.append(known)
+            known[2] = now
+            # When following, the one standing still is the one it follows.
+            wait = wait or now - known[1] < STILL_SECONDS or self.plan[0] == "FOLLOW ME"
+        return wait
 
     def _finish(self, now, reason):
         """This step is done. Start the next one, or hover."""
@@ -775,7 +799,7 @@ def practise(order, seed=1, seconds=300, show=None, drift=False, mistakes=False,
             sticks = Sticks(turn=50)
         elif decision.goal:
             people = [(t["x"], t["y"], t["x_speed"], t["y_speed"], t["uncertainty"])
-                      for t in things if t["name"] == "person" and t["confirmed"]]
+                      for t in things if t["name"] == "person"]
             sticks, _, _ = planner.update(cells, room.origin, room.cell_size, pose,
                                           decision.goal, people, now)
         world.step(stop_short(sticks, depth), 1 / 20)
