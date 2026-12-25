@@ -20,6 +20,7 @@ COMPARE = 6  # the oldest views that overlap; old ones have drifted least
 SIDE = 0.03  # metres a wall point is usually off by
 TRUST = 0.25  # neighbouring points repeat the same information, so count them as less
 DRIFT = (0.05, 0.05, 1.2)  # how much metres and degrees can be off between pictures
+FOLLOW = 0.1  # how much of each correction to use; drift is slow and bad matches are sudden
 MOST = (0.5, 12.0)  # a bigger correction in one go is more likely a mistake
 
 
@@ -80,7 +81,9 @@ class WallMatcher:
                 change = min(tries, key=lambda found: found[1])[0]
                 break
         if change is not None:
-            self.fix = self.fix + change
+            # All of it at once would let small mistakes add up: hovering beside a plain wall,
+            # it crept along that wall by over 2 metres.
+            self.fix = self.fix + FOLLOW * change
             self.fix[2] = _wrap(self.fix[2])
             x, y, _, heading = self.apply(pose)
         # Remember this view, but not one it should have recognised and didn't.
@@ -100,11 +103,14 @@ class WallMatcher:
             heading = guess[2] + change[2]
             spread = self._turned(points, heading)
             now = spread + np.array(guess[:2]) + change[:2]
-            gaps = np.hypot(now[:, None, 0] - walls[None, :, 0], now[:, None, 1] - walls[None, :, 1])
+            # Squared distances in float32, because this is most of the work.
+            across, along = (now[:, None, k].astype(np.float32) - walls[None, :, k].astype(np.float32)
+                             for k in (0, 1))
+            gaps = across * across + along * along
             closest = gaps.argmin(axis=1)
             face = walls_face[closest]
             same_way = (self._turned(facing, heading) * face).sum(axis=1) > 0.9
-            use = (gaps[np.arange(len(now)), closest] < reach) & same_way
+            use = (gaps[np.arange(len(now)), closest] < reach ** 2) & same_way
             if use.sum() < max(20, 0.3 * len(points)):
                 return None
             face, spread = face[use], spread[use]

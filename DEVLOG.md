@@ -225,6 +225,20 @@ Checked the next four agents' files (32 to 35).
 - **`autopilot.py`** joins everything in one loop, but one mission took 6 minutes to simulate and ran out of time. `practise()` already does this job. Its use of `locate.py` is worth coming back to.
 - That trip test also showed a weak spot: when the position it was given wobbled by 15 cm, the current planner crashed on 3 of 30 trips. That test didn't include the new last-moment stop, so it needs running again with it.
 
+## 2026-12-24: Watching the drone's camera live
+
+- **More video checks at home:** 7% again with the drone cool and 2 to 3 metres away. Aarav's later runs were about 7 to 8%. The frame numbers in the recordings run up to 29 between keyframes, so the drone does make 30 frames a second. They get lost on the way.
+- **`live_video.py`** shows the camera live. It can only ask for video and the battery level, never take off or move. It shows how much is arriving and marks an old picture, so lost video isn't mistaken for a broken window.
+- Tested with a recording from the real drone, played at its real speed: 6 pictures in 12 seconds, with only the top strip clear. Not yet run with the real drone or on the Mac.
+- **Red light:** it flashes green during a check and red between checks, so it seems to mean nothing is controlling the drone. The manual gives fast yellow for that and red for low battery, so this isn't confirmed.
+
+## 2026-12-24: One test for where the video gets lost
+
+- **`live_video.py` ran on the real drone:** 8 to 9% arriving, 24 to 31 KB/s, smeared and 1 to 2 seconds behind.
+- Aarav pinged the drone 100 times and lost none. Pings are tiny, and tiny video packets get through too, so that doesn't clear the link for big ones.
+- **`video_tests.py`** checks the ideas left in one run: 480p, 15 FPS and 1 Mbps; the phone app's own way of asking for low quality, for firmware that refuses those; big pings against small ones; whether the Mac drops data before our code sees it; and AirDrop's radio link.
+- Only run against a pretend drone so far. The app's messages follow the TelloPy and Gobot projects, not anything official.
+
 ## 2026-12-24: Fixing what the review found
 
 A second chat reviewed seven of the agents' files by running them. No new features, only fixes.
@@ -256,19 +270,21 @@ A second chat reviewed seven of the agents' files by running them. No new featur
 | Found the backpack and came back | 6 | 10 |
 
 - While moving, it never came closer than 0.59 m to the middle of a person, in 96 flights. The old code's closest was 0.60 m. No crashes.
-- In 80 normal missions, 71 worked against 74 before. 7 rooms only worked with the old code and 4 only with the new, so that's probably chance, but I can't rule out a small cost.
-- **Found on the way:** three of the failed rooms had nothing to do with people. In two, the drone's own position jumped by 1.5 to 2.5 m, so `scanmatch.py` needs a look. In the third it saw no way home for 3 minutes.
+- In 80 normal missions, 71 worked against 74 before. 7 rooms only worked with the old code and 4 only with the new, so that's probably chance. (Over 176 flights each, it was 157 with the change and 158 without.)
+- **Found on the way:** three of the failed rooms had nothing to do with people. In two, the drone's own position jumped by 1.5 to 2.5 m, which is fixed below. In the third it saw no way home for 3 minutes.
 
-## 2026-12-24: Watching the drone's camera live
+## 2026-12-24: The position crept while hovering
 
-- **More video checks at home:** 7% again with the drone cool and 2 to 3 metres away. Aarav's later runs were about 7 to 8%. The frame numbers in the recordings run up to 29 between keyframes, so the drone does make 30 frames a second. They get lost on the way.
-- **`live_video.py`** shows the camera live. It can only ask for video and the battery level, never take off or move. It shows how much is arriving and marks an old picture, so lost video isn't mistaken for a broken window.
-- Tested with a recording from the real drone, played at its real speed: 6 pictures in 12 seconds, with only the top strip clear. Not yet run with the real drone or on the Mac.
-- **Red light:** it flashes green during a check and red between checks, so it seems to mean nothing is controlling the drone. The manual gives fast yellow for that and red for low battery, so this isn't confirmed.
+- In two failed rooms the drone thought it was 1.5 to 2.5 m from where it really was. It wasn't a sudden jump. While it hovered, `scanmatch.py` moved its position 1 or 2 cm along a wall in every picture, and that added up.
+- It used the whole of every correction, so small mistakes built up and one bad match could turn it by 10 degrees at once. Drift is slow, so it now uses a tenth of each correction.
 
-## 2026-12-24: One test for where the video gets lost
+| 32 recorded flights, position error | No correction | Before | After |
+| --- | --- | --- | --- |
+| Average | 0.22 m | 0.32 m | 0.13 m |
+| Flights that were ever over 1 m off | 4 | 6 | 0 |
 
-- **`live_video.py` ran on the real drone:** 8 to 9% arriving, 24 to 31 KB/s, smeared and 1 to 2 seconds behind.
-- Aarav pinged the drone 100 times and lost none. Pings are tiny, and tiny video packets get through too, so that doesn't clear the link for big ones.
-- **`video_tests.py`** checks the ideas left in one run: 480p, 15 FPS and 1 Mbps; the phone app's own way of asking for low quality, for firmware that refuses those; big pings against small ones; whether the Mac drops data before our code sees it; and AirDrop's radio link.
-- Only run against a pretend drone so far. The app's messages follow the TelloPy and Gobot projects, not anything official.
+- So on these flights the old matching was worse than none. Four of them were rooms I picked because they had failed.
+- With drift three times faster, it averages 0.40 m, against 0.49 m before and 0.66 m with no correction.
+- The matching itself takes about 5 ms a picture instead of 18.
+- Full missions in 48 new rooms, flown with and without the change that goes around people: 87 of 96 worked, against 84 before. No crashes. That gap could be chance.
+- I chose the tenth on the same 32 flights, but anything from 0.05 to 0.3 did about as well.
