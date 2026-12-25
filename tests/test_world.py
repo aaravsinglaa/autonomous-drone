@@ -1,3 +1,4 @@
+import math
 import sys
 import time
 import unittest
@@ -98,7 +99,34 @@ class WorldTest(unittest.TestCase):
                               center_height=1.2)]
         left, _, width, _ = world.sightings()[0][1]
         self.assertEqual(left, 0)
-        self.assertAlmostEqual(width, 69, delta=3)
+        # Up to its far right corner, 1.2 m left and 2.2 m ahead.
+        self.assertAlmostEqual(width, 480 - 1.2 / 2.2 * 686, delta=3)
+
+    def test_a_box_fits_what_the_depth_picture_draws(self):
+        world = self.empty_room()
+        world.targets = [dict(name="x", x=4.6, y=3.5, width=0.45, height=0.55,
+                              center_height=0.65)]
+        empty = self.empty_room().depth_picture(noise=False)
+        rows, columns = np.where(world.depth_picture(noise=False) < empty - 0.01)
+        left, top, width, _ = world.sightings()[0][1]
+        self.assertAlmostEqual(left, columns.min(), delta=2)
+        self.assertAlmostEqual(left + width, columns.max() + 1, delta=2)
+        self.assertAlmostEqual(top, rows.min(), delta=15)
+
+    def test_only_sees_what_a_camera_could(self):
+        def thing(name, x, y, top=0.8):
+            return dict(name=name, x=x, y=y, width=0.4, height=top - 0.3,
+                        center_height=(top + 0.3) / 2)
+
+        for others, y, seen in (([], 3.0, True),
+                                ([], 1.9, False),  # below the bottom of the picture
+                                ([thing("chair", 4.0, 2.4)], 3.0, True),  # it can see over it
+                                ([thing("chair", 4.0, 2.4, 1.1)], 3.0, False),  # but not this
+                                ([thing("chair", 4.3, 2.4)], 3.0, True)):  # partly behind it
+            world = self.empty_room()
+            world.targets = [thing("bag", 4.0, y), *others]
+            names = [name for name, _, _ in world.sightings()]
+            self.assertEqual("bag" in names, seen, (y, others))
 
     def test_looking_does_not_change_the_world(self):
         first, second = World(5), World(5)
@@ -132,10 +160,11 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(depth.shape, (720, 960))
         self.assertLess(elapsed, 0.030)
 
-    def test_the_person_never_starts_inside_something(self):
+    def test_the_person_never_starts_inside_something_or_beside_the_drone(self):
         for seed in range(200):
             room = World(seed)
             self.assertTrue(room._point_free_person(room.person.x, room.person.y), seed)
+            self.assertGreater(math.dist(room.person.position, room.pose[:2]), 1.0, seed)
 
 
 if __name__ == "__main__":
