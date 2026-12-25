@@ -596,13 +596,16 @@ class World:
                 return None
             aheads.append(ahead)
             columns.append(480 + FOCAL_LENGTH * right / ahead)
-        above = center_height + height / 2 - self._height
-        # The closest corner is the lowest in the picture for anything below the drone.
-        top = 360 - FOCAL_LENGTH * above / (min(aheads) if above < 0 else max(aheads))
-        middle = (min(aheads) + max(aheads)) / 2
+        # Its sides that show run from the leftmost corner to the rightmost, by the closest one.
+        shows = [min(aheads), aheads[columns.index(min(columns))],
+                 aheads[columns.index(max(columns))]]
+        top = min(360 + FOCAL_LENGTH * (self._height - center_height - height / 2) / ahead
+                  for ahead in shows)
+        bottom = max(360 + FOCAL_LENGTH * (self._height - center_height + height / 2) / ahead
+                     for ahead in shows)
         left, top = int(round(min(columns))), int(round(top))
         box_width = max(1, int(round(max(columns) - min(columns))))
-        box_height = max(1, int(round(FOCAL_LENGTH * height / middle)))
+        box_height = max(1, int(round(bottom)) - top)
         if left + box_width < 0 or left >= WIDTH_PIXELS:
             return None
         if top + box_height < 0 or top >= HEIGHT_PIXELS:
